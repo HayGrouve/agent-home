@@ -6,6 +6,7 @@ HOOK="$SOURCE_DIR/hooks/typecheck.sh"
 # Creates $SANDBOX/<name> with a tsconfig.json and a fake tsc. The fake logs
 # "<dir name> <last argument>" to $SANDBOX/calls and is driven by files next to
 # the config it is given: <config>.run is executed, <config>.errors makes it fail.
+# Like tsc on a composite project, it writes build info next to a referenced config.
 make_project() { # make_project <name> [tsconfig content]
   local dir="$SANDBOX/$1" config='{}'
   [ $# -eq 1 ] || config="$2"
@@ -15,7 +16,9 @@ make_project() { # make_project <name> [tsconfig content]
 #!/usr/bin/env bash
 config="${!#}"
 echo "$(basename "$PWD") $config" >> "$SANDBOX/calls"
-[ "$config" = . ] && config=tsconfig.json
+info="${config%.json}.tsbuildinfo"
+[[ "$*" =~ --tsBuildInfoFile\ ([^ ]+) ]] && info="${BASH_REMATCH[1]}"
+if [ "$config" = . ]; then config=tsconfig.json; else echo '{}' > "$info"; fi
 [ -f "$config.run" ] && source "$config.run"
 [ -f "$config.errors" ] || exit 0
 cat "$config.errors"
@@ -87,7 +90,7 @@ test_gives_up_after_three_attempts_and_tells_the_user() {
 
   run check
   assert_status 0
-  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/we\\\"ird\\\\app still has type errors after 3 attempts.\"}" "$RUN_OUTPUT" "message"
+  assert_eq "{\"systemMessage\":\"Typecheck: Type errors remain after 3 attempts in:\\n$SANDBOX/we\\\"ird\\\\app\"}" "$RUN_OUTPUT" "message"
   run check
   assert_silent_pass
 
@@ -98,24 +101,30 @@ test_gives_up_after_three_attempts_and_tells_the_user() {
   assert_contains "$RUN_OUTPUT" "attempt 1/3"
 }
 
-test_new_project_gets_its_own_attempts() {
-  make_project old
-  make_project new
-  break_config old/tsconfig.json
-  break_config new/tsconfig.json
-  mark old
-  for _ in 1 2 3; do run check; done
-
-  mark new
-  run check
-  assert_status 2
-  assert_contains "$RUN_OUTPUT" "$SANDBOX/new (attempt 1/3)"
-  assert_contains "$RUN_OUTPUT" "$SANDBOX/old still has type errors after 3 attempts."
-
-  fix_config new/tsconfig.json
+test_at_most_three_blocking_stops_with_staggered_projects() {
+  local i
+  for i in 1 2 3 4 5; do
+    make_project "p$i"
+    break_config "p$i/tsconfig.json"
+  done
+  # A new failing project turns up before every stop.
+  for i in 1 2 3; do
+    mark "p$i"
+    run check
+    assert_status 2
+    assert_contains "$RUN_OUTPUT" "attempt $i/3"
+  done
+  mark p4
   run check
   assert_status 0
-  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/old still has type errors after 3 attempts.\"}" "$RUN_OUTPUT" "message"
+  assert_eq "{\"systemMessage\":\"Typecheck: Type errors remain after 3 attempts in:\\n$SANDBOX/p1\\n$SANDBOX/p2\\n$SANDBOX/p3\\n$SANDBOX/p4\"}" "$RUN_OUTPUT" "message"
+  run check
+  assert_silent_pass
+
+  mark p5
+  run check
+  assert_status 2
+  assert_contains "$RUN_OUTPUT" "attempt 1/3"
 }
 
 test_edit_during_a_check_is_not_lost() {
@@ -159,6 +168,29 @@ app $SANDBOX/app/packages/lib/tsconfig.json
 app $SANDBOX/app/packages/deep/tsconfig.json" "$(calls)" "tsc calls"
 }
 
+test_empty_include_is_a_solution_too() {
+  make_project app '{"include":[],"references":[{"path":"lib"}]}'
+  mkdir "$SANDBOX/app/lib"
+  echo '{}' > "$SANDBOX/app/lib/tsconfig.json"
+  break_config app/lib/tsconfig.json
+  mark app
+  run check
+  assert_status 2
+}
+
+test_referenced_projects_get_no_build_info_files() {
+  make_project app '{"files":[],"references":[{"path":"lib"}]}'
+  mkdir "$SANDBOX/app/lib"
+  echo '{"compilerOptions":{"composite":true}}' > "$SANDBOX/app/lib/tsconfig.json"
+  local before
+  before="$(snapshot "$SANDBOX/app")"
+  mark app
+  run check
+  assert_silent_pass
+  assert_contains "$(calls)" "lib/tsconfig.json"
+  assert_eq "$before" "$(snapshot "$SANDBOX/app")" "project before and after"
+}
+
 test_config_with_its_own_files_is_checked_alone() {
   make_project files '{"files":["a.ts"],"references":[{"path":"lib"}]}'
   make_project include '{"files":[],"include":["src"],"references":[{"path":"lib"}]}'
@@ -189,7 +221,43 @@ test_unbuilt_reference_does_not_block() {
   assert_status 2
 }
 
+test_reference_cycle_is_named() {
+  make_project app '{"files":[],"references":[{"path":"a"}]}'
+  mkdir "$SANDBOX/app/a" "$SANDBOX/app/b"
+  echo '{"references":[{"path":"../b"}]}' > "$SANDBOX/app/a/tsconfig.json"
+  echo '{"references":[{"path":"../a"}]}' > "$SANDBOX/app/b/tsconfig.json"
+  echo "error TS6305: Output file has not been built" > "$SANDBOX/app/a/tsconfig.json.errors"
+  mark app
+  run check
+  assert_status 0
+  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/app was not fully checked: its project references form a cycle.\"}" "$RUN_OUTPUT" "message"
+}
+
 test_timeout_is_reported_and_is_not_an_attempt() {
+  export TYPECHECK_TSC_LIMIT=1
+  make_project slow
+  make_project bad
+  break_config bad/tsconfig.json
+  echo 'sleep 30' > "$SANDBOX/slow/tsconfig.json.run"
+  mark slow
+  run check
+  assert_status 0
+  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/slow was not fully checked: tsc timed out.\"}" "$RUN_OUTPUT" "message"
+
+  # Claude hears of it while another project blocks, the user when the turn ends.
+  mark slow
+  mark bad
+  run check
+  assert_status 2
+  assert_contains "$RUN_OUTPUT" "attempt 1/3"
+  assert_contains "$RUN_OUTPUT" "tsc timed out"
+  fix_config bad/tsconfig.json
+  run check
+  assert_status 0
+  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/slow was not fully checked: tsc timed out.\"}" "$RUN_OUTPUT" "message"
+}
+
+test_timeout_after_a_failure_does_not_slow_down_later_turns() {
   export TYPECHECK_TSC_LIMIT=1
   make_project app
   break_config app/tsconfig.json
@@ -200,24 +268,11 @@ test_timeout_is_reported_and_is_not_an_attempt() {
   echo 'sleep 30' > "$SANDBOX/app/tsconfig.json.run"
   run check
   assert_status 0
-  assert_eq "{\"systemMessage\":\"Typecheck: $SANDBOX/app was not fully checked: tsc timed out.\"}" "$RUN_OUTPUT" "message"
-
-  rm "$SANDBOX/app/tsconfig.json.run"
-  run check
-  assert_status 2
-  assert_contains "$RUN_OUTPUT" "attempt 2/3"
-}
-
-test_timeout_does_not_slow_down_every_later_turn() {
-  export TYPECHECK_TSC_LIMIT=1
-  make_project app
-  echo 'sleep 30' > "$SANDBOX/app/tsconfig.json.run"
-  mark app
-  run check
-  assert_status 0
   assert_contains "$RUN_OUTPUT" "tsc timed out"
+  rm "$SANDBOX/calls"
   run check
   assert_silent_pass
+  assert_eq "" "$(calls)" "tsc calls"
 }
 
 test_run_stays_inside_the_total_limit() {
@@ -233,14 +288,17 @@ test_run_stays_inside_the_total_limit() {
   [ "$SECONDS" -le 5 ] || fail "took $SECONDS s"
   assert_status 0
   assert_contains "$RUN_OUTPUT" "$SANDBOX/one was not fully checked: tsc timed out."
-  assert_contains "$RUN_OUTPUT" "$SANDBOX/two was skipped for lack of time."
+  assert_contains "$RUN_OUTPUT" "$SANDBOX/two was not fully checked: tsc timed out."
   assert_contains "$RUN_OUTPUT" "$SANDBOX/three was skipped for lack of time."
 
-  # The skipped ones are checked next time.
-  rm "$SANDBOX/two/tsconfig.json.run" "$SANDBOX/three/tsconfig.json.run" "$SANDBOX/calls"
+  # Only the skipped one is checked next time, and only once.
+  rm "$SANDBOX/calls"
+  run check
+  assert_status 0
+  assert_contains "$RUN_OUTPUT" "$SANDBOX/three was not fully checked: tsc timed out."
   run check
   assert_silent_pass
-  assert_eq $'two .\nthree .' "$(calls)" "tsc calls"
+  assert_eq "three ." "$(calls)" "tsc calls"
 }
 
 test_clean_project_and_project_without_tsc_are_silent() {

@@ -2,14 +2,13 @@
 # Typecheck TypeScript projects Claude edited, before it finishes a turn.
 #   typecheck.sh mark  -> PostToolUse(Write|Edit): remember the tsconfig dir of each edited .ts/.tsx file
 #   typecheck.sh check -> Stop: run `tsc --noEmit` in remembered dirs; on errors exit 2 so Claude fixes them
-# A project is remembered until it passes. After 3 failed attempts it stops blocking,
-# and the user is told when the turn ends. No jq dependency.
+# Failing projects are checked again until they pass. After 3 failed rounds in a
+# row the turn may end anyway, and the user is told. No jq dependency.
 
 mode="$1"
 input=$(cat)
 session=$(printf '%s' "$input" | sed -nE 's/.*"session_id"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -1)
-state="${TMPDIR:-/tmp}/claude-typecheck-${session:-default}.dirs" # lines of <dir>[<tab><failed attempts>]
-max_tries=3
+state="${TMPDIR:-/tmp}/claude-typecheck-${session:-default}"
 # Seconds, for one tsc and for the whole run. The Stop hook is killed after 300.
 tsc_limit="${TYPECHECK_TSC_LIMIT:-150}"
 total_limit="${TYPECHECK_TOTAL_LIMIT:-280}"
@@ -23,54 +22,48 @@ find_up() { # find_up <start_dir> <relative_path> -> prints dir containing it
   return 1
 }
 
-# Prints the "references" paths of a tsconfig (JSON with comments). With
-# "solution", only if the config has no files of its own ("files": []).
-references() { # references <config> [solution]
+# Prints the "references" paths of a tsconfig, which is JSON with comments. For
+# the root config (depth 0), only if it is a solution: it lists no files itself.
+references() { # references <config> <depth>
   tr '\n' '\r' < "$1" |
     LC_ALL=C grep -aoE '"([^"\\]|\\.)*"|//[^'$'\r'']*|/\*([^*]|\*+[^*/])*\*+/|[][{}:,]|[^][{}:,"/[:space:]]+' |
-    LC_ALL=C awk -v solution="${2:-}" '
+    LC_ALL=C awk -v root="$((!$2))" '
       /^\/[\/*]/ { next }
       $0 == "{" || $0 == "[" { key[++depth] = ""; next }
       $0 == "}" || $0 == "]" { depth--; next }
       $0 == "," { key[depth] = ""; next }
-      $0 == ":" { key[depth] = last; if (depth == 1 && last == "\"files\"") files = 1; next }
+      $0 == ":" { key[depth] = last; if (depth == 1 && last ~ /^"(files|include)"$/) has_list = 1; next }
       { last = $0 }
-      depth == 2 && (key[1] == "\"files\"" || key[1] == "\"include\"") { listed = 1 }
+      depth == 2 && key[1] ~ /^"(files|include)"$/ { has_files = 1 }
       depth == 3 && key[1] == "\"references\"" && key[3] == "\"path\"" {
         gsub(/^"|"$/, ""); gsub(/\\+/, "/"); refs = refs $0 "\n"
       }
-      END { if (!solution || (files && !listed)) printf "%s", refs }'
+      END { if (!root || (has_list && !has_files)) printf "%s", refs }'
 }
 
-# Runs tsc on a project, and on everything it references if it is a solution.
-# Sets $errors and $result: pass, fail, unbuilt, slow, or skipped (ran out of
-# time only because other projects went first).
-check_project() { # check_project <dir> <tsc> <is_first>
-  local dir="$1" tsc="$2" first="$3" i config ref out code limit unbuilt="" slow="" skipped=""
-  local -a configs=("$dir/tsconfig.json") args=(-p .)
-  local -A seen=(["$(cd "$dir" && pwd -P)/tsconfig.json"]=1)
-  errors=""
+# Runs tsc on a project and, if it is a solution, on everything it references.
+# Sets $errors, and $gap to the reason if something could not be checked.
+check_project() { # check_project <dir> <tsc>
+  local dir="$1" tsc="$2" i config ref out code limit edges=""
+  local -a configs=("$(cd "$dir" && pwd -P)/tsconfig.json") args=(-p .)
+  local -A index=(["${configs[0]}"]=0)
+  errors=""; gap=""
   for ((i = 0; i < ${#configs[@]}; i++)); do
     config="${configs[i]}"
     # Composite projects always write build info, so send it nowhere.
     [ "$i" -gt 0 ] && args=(--incremental --tsBuildInfoFile /dev/null -p "$config")
     limit=$((total_limit - SECONDS))
     [ "$limit" -gt "$tsc_limit" ] && limit="$tsc_limit"
-    code=124
-    if [ "$limit" -gt 0 ]; then
-      out=$(cd "$dir" && timeout "$limit" "$tsc" --noEmit --pretty false "${args[@]}" 2>&1 < /dev/null)
-      code=$?
-    fi
+    [ "$limit" -gt 0 ] || { gap="tsc timed out"; break; }
+    out=$(cd "$dir" && timeout "$limit" "$tsc" --noEmit --pretty false "${args[@]}" 2>&1 < /dev/null)
+    code=$?
     if [ "$code" -eq 124 ]; then
-      if [ "$first" = 1 ] || [ "$limit" -eq "$tsc_limit" ]; then slow=1; else skipped=1; fi
+      gap="tsc timed out"
+    elif [ "$i" -gt 0 ] && [[ "$out" == *"error TS6305:"* && "${out//error TS6305:/}" != *"error TS"* ]]; then
+      # TS6305 is not a type error: tsc wants the build output of a reference.
+      gap="${gap:-projects it references are not built (tsc -b)}"
     elif [ "$code" -ne 0 ]; then
-      # TS6305: a referenced project has no build output yet. Not a type error.
-      if [ "$i" -gt 0 ] && [[ "$out" == *"error TS6305:"* ]] &&
-        ! printf '%s\n' "$out" | grep -v 'error TS6305:' | grep -q 'error TS'; then
-        unbuilt=1
-      else
-        errors+="$(printf '%s\n' "$out" | head -40)"$'\n'
-      fi
+      errors+="$(printf '%s\n' "$out" | head -40)"$'\n'
     fi
 
     while IFS= read -r ref; do
@@ -78,25 +71,13 @@ check_project() { # check_project <dir> <tsc> <is_first>
       case "$ref" in *.json) ;; *) ref="$ref/tsconfig.json" ;; esac
       [ -f "$ref" ] || continue # tsc reports missing references itself
       ref="$(cd "$(dirname "$ref")" && pwd -P)/$(basename "$ref")"
-      [ -n "${seen[$ref]:-}" ] && continue
-      seen[$ref]=1
-      configs+=("$ref")
-    done < <(if [ "$i" -eq 0 ]; then references "$config" solution; else references "$config"; fi)
+      [ -n "${index[$ref]:-}" ] || { index[$ref]=${#configs[@]}; configs+=("$ref"); }
+      edges+="$i ${index[$ref]}"$'\n'
+    done < <(references "$config" "$i")
   done
-
-  if [ -n "$errors" ]; then result=fail
-  elif [ -n "$slow" ]; then result=slow
-  elif [ -n "$skipped" ]; then result=skipped
-  elif [ -n "$unbuilt" ]; then result=unbuilt
-  else result=pass; fi
-}
-
-json_string() { # json_string <text> -> prints it as a JSON string
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"
-  printf '"%s"' "${s//[[:cntrl:]]/ }"
+  if [[ "$gap" == *"not built"* ]] && ! printf '%s' "$edges" | tsort > /dev/null 2>&1; then
+    gap="its project references form a cycle"
+  fi
 }
 
 if [ "$mode" = "mark" ]; then
@@ -105,70 +86,56 @@ if [ "$mode" = "mark" ]; then
   case "$file" in */node_modules/*|*/_generated/*) exit 0 ;; esac
   dir=$(find_up "$(dirname "$file")" tsconfig.json) || exit 0
   # Always append: a check that is running now must see that the project changed again.
-  printf '%s\n' "$dir" >> "$state"
+  printf '%s\n' "$dir" >> "$state.dirs"
   exit 0
 fi
 
 if [ "$mode" = "check" ]; then
-  [ -s "$state" ] || exit 0
-  declare -A tries=()
-  dirs=()
-  lines=0
-  while IFS=$'\t' read -r dir count; do
-    lines=$((lines + 1))
-    [ -n "$dir" ] && [ -z "${tries[$dir]:-}" ] || continue
-    dirs+=("$dir")
-    tries[$dir]="${count:-0}"
-  done < "$state"
-
-  report=""; notes=""; first=1
-  skipped=""; failing=""; unfinished=""; given_up="" # state lines to keep
+  [ -s "$state.dirs" ] || exit 0
+  lines=$(wc -l < "$state.dirs")
+  mapfile -t dirs < <(head -n "$lines" "$state.dirs" | awk '!seen[$0]++')
+  report=""; notes=""
+  skipped=""; failing=""; unfinished="" # lines for the next list
   for dir in "${dirs[@]}"; do
     [ -d "$dir" ] || continue
     bin=$(find_up "$dir" node_modules/.bin/tsc) || continue
-    check_project "$dir" "$bin/node_modules/.bin/tsc" "$first"
-    first=0
-    n="${tries[$dir]}"
-    [ "$result" = fail ] && n=$((n + 1))
-    line="$dir"$'\t'"$n"$'\n'
-    case "$result" in
-      fail)
-        if [ "$n" -le "$max_tries" ]; then
-          failing+="$line"
-          report+="TypeScript errors in $dir (attempt $n/$max_tries):"$'\n'"$errors"
-        else
-          given_up+="$line"
-          notes+="$dir still has type errors after $max_tries attempts."$'\n'
-        fi ;;
-      slow)
-        unfinished+="$line"
-        notes+="$dir was not fully checked: tsc timed out."$'\n' ;;
-      unbuilt)
-        unfinished+="$line"
-        notes+="$dir was not fully checked: projects it references are not built (tsc -b)."$'\n' ;;
-      skipped)
-        skipped+="$line"
-        notes+="$dir was skipped for lack of time. It goes first next time."$'\n' ;;
-    esac
+    if [ "$SECONDS" -ge "$total_limit" ]; then
+      skipped+="$dir"$'\n'
+      notes+="$dir was skipped for lack of time. It goes first next time."$'\n'
+      continue
+    fi
+    check_project "$dir" "$bin/node_modules/.bin/tsc"
+    if [ -n "$errors" ]; then
+      failing+="$dir"$'\n'
+      report+="TypeScript errors in $dir:"$'\n'"$errors"
+    elif [ -n "$gap" ]; then
+      unfinished+="$dir"$'\n'
+      notes+="$dir was not fully checked: $gap."$'\n'
+    fi
   done
 
-  # Claude Code shows the user nothing on exit 2, so while blocking, keep every
-  # project that did not pass and report it again when the turn ends. Then
-  # forget the ones that would only fail or time out again on every later turn.
+  tries=0
   if [ -n "$failing" ]; then
-    keep="$skipped$failing$unfinished$given_up"
-  else
-    keep="$skipped$(printf '%s' "$unfinished" | grep -v $'\t0$')"
-    [ -n "$keep" ] && keep="${keep%$'\n'}"$'\n'
+    tries=$(( $(cat "$state.tries" 2>/dev/null || echo 0) + 1 ))
+    if [ "$tries" -gt 3 ]; then tries=0; notes+="Type errors remain after 3 attempts in:"$'\n'"$failing"; fi
   fi
+  # While blocking, keep all that did not pass: the user sees no message on exit 2.
+  # When the turn ends, keep only projects that never started. The first in the
+  # list always starts, so that list shrinks with every turn.
+  keep="$skipped"
+  [ "$tries" -gt 0 ] && keep+="$failing$unfinished"
   # Keep the marks added while tsc was running, too.
-  { printf '%s' "$keep"; tail -n +"$((lines + 1))" "$state"; } > "$state.new" && mv "$state.new" "$state"
-  [ -s "$state" ] || rm -f "$state"
+  { printf '%s' "$keep"; tail -n +"$((lines + 1))" "$state.dirs"; } > "$state.new" && mv "$state.new" "$state.dirs"
 
-  if [ -n "$failing" ]; then
-    printf '%s\n%sFix these type errors before finishing.\n' "$report" "$notes" >&2
+  if [ "$tries" -gt 0 ]; then
+    echo "$tries" > "$state.tries"
+    printf '%s\n%sFix these type errors before finishing (attempt %s/3).\n' "$report" "$notes" "$tries" >&2
     exit 2
   fi
-  [ -n "$notes" ] && printf '{"systemMessage":%s}\n' "$(json_string "Typecheck: ${notes%$'\n'}")"
+  rm -f "$state.tries"
+  [ -s "$state.dirs" ] || rm -f "$state.dirs"
+  [ -n "$notes" ] || exit 0
+  notes="${notes%$'\n'}"; notes="${notes//\\/\\\\}"; notes="${notes//\"/\\\"}"; notes="${notes//$'\n'/\\n}"
+  printf '{"systemMessage":"Typecheck: %s"}\n' "${notes//[[:cntrl:]]/ }"
   exit 0
 fi
