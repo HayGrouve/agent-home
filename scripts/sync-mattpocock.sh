@@ -33,7 +33,7 @@ else
 fi
 
 python3 - "$SRC_DIR" "$REPO_DIR" << 'EOF'
-import hashlib, json, os, pathlib, re, shutil, sys, tempfile
+import hashlib, json, os, pathlib, re, shutil, signal, sys, tempfile
 
 src_root = pathlib.Path(sys.argv[1]).resolve()
 repo_root = pathlib.Path(sys.argv[2]).resolve()
@@ -74,8 +74,9 @@ def check_skill(name, src_dir):
     text = skill_md.read_text(encoding="utf-8", errors="replace")
     frontmatter = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.DOTALL | re.MULTILINE)
     for key in ("name", "description"):
-        # The value may start on the next, indented line.
-        if not frontmatter or not re.search(rf"^{key}:(?:[ \t]*\n)?[ \t]+\S", frontmatter[1], re.MULTILINE):
+        # The value may start on the next, indented line. Empty quotes do not count.
+        value = rf"^{key}:(?:[ \t]*\n)?[ \t]+(?!(?:\"\"|'')[ \t]*$)\S"
+        if not frontmatter or not re.search(value, frontmatter[1], re.MULTILINE):
             yield f"SKILL.md has no '{key}' in its frontmatter"
 
 
@@ -104,45 +105,73 @@ if problems:
     abort(problems)
 
 new_lock_skills = {}
+removed = []
 undo = []
 
 
 def move(src, dst):
+    undo.append((dst, src))  # first, so that an interrupted move is undone too
     os.rename(src, dst)
-    undo.append((dst, src))
 
 
-# Copy everything next to skills/ first, so that the swap is only renames.
-with tempfile.TemporaryDirectory(prefix=".sync-staging-", dir=repo_root) as tmp:
-    new_dir, old_dir = pathlib.Path(tmp, "new"), pathlib.Path(tmp, "old")
-    new_dir.mkdir()
-    old_dir.mkdir()
-    for name, src_dir in sources.items():
-        shutil.copytree(src_dir, new_dir / name)
-        new_lock_skills[name] = {
-            "source": "mattpocock/skills",
-            "sourceType": "github",
-            "version": plugin.get("version", "unknown"),
-            "skillPath": f"{src_dir.relative_to(src_root).as_posix()}/SKILL.md",
-            "computedHash": hashlib.sha256((new_dir / name / "SKILL.md").read_bytes()).hexdigest(),
-        }
-    new_lock = pathlib.Path(tmp, "lock.json")
-    new_lock.write_text(json.dumps({"version": 1, "skills": new_lock_skills}, indent=2) + "\n")
-
-    removed = []
+def roll_back():
     try:
-        for name in sorted(old_names | set(sources)):
-            if os.path.lexists(skills_dst / name):
-                move(skills_dst / name, old_dir / name)
-                if name not in sources:
-                    removed.append(name)
-            if name in sources:
-                move(new_dir / name, skills_dst / name)
-        os.replace(new_lock, lock_path)
-    except BaseException:
         for dst, src in reversed(undo):
-            os.rename(dst, src)
-        raise
+            if os.path.lexists(dst):
+                os.rename(dst, src)
+    except OSError as e:
+        sys.exit(f"Sync failed and could not be undone: {e}\nRestore skills/ and manifests/ with git.")
+
+
+def ignore_signals():
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+
+
+def interrupt(*_):
+    ignore_signals()
+    raise SystemExit("Sync interrupted, nothing was changed.")
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(sig, interrupt)
+
+try:
+    # Copy everything next to skills/ first, so that the swap is only renames.
+    with tempfile.TemporaryDirectory(prefix=".sync-staging-", dir=repo_root, ignore_cleanup_errors=True) as tmp:
+        new_dir, old_dir = pathlib.Path(tmp, "new"), pathlib.Path(tmp, "old")
+        new_dir.mkdir()
+        old_dir.mkdir()
+        for name, src_dir in sources.items():
+            shutil.copytree(src_dir, new_dir / name)
+            new_lock_skills[name] = {
+                "source": "mattpocock/skills",
+                "sourceType": "github",
+                "version": plugin.get("version", "unknown"),
+                "skillPath": f"{src_dir.relative_to(src_root).as_posix()}/SKILL.md",
+                "computedHash": hashlib.sha256((new_dir / name / "SKILL.md").read_bytes()).hexdigest(),
+            }
+        new_lock = pathlib.Path(tmp, "new-lock.json")
+        new_lock.write_text(json.dumps({"version": 1, "skills": new_lock_skills}, indent=2) + "\n")
+
+        try:
+            for name in sorted(old_names | set(sources)):
+                if os.path.lexists(skills_dst / name):
+                    move(skills_dst / name, old_dir / name)
+                    if name not in sources:
+                        removed.append(name)
+                if name in sources:
+                    move(new_dir / name, skills_dst / name)
+            if lock_path.exists():
+                move(lock_path, pathlib.Path(tmp, "old-lock.json"))
+            move(new_lock, lock_path)
+            ignore_signals()  # the swap is complete, so finish
+        except BaseException:
+            ignore_signals()
+            roll_back()
+            raise
+except OSError as e:
+    abort([str(e)])
 
 for name in removed:
     print(f"  [removed] skills/{name} (no longer published upstream)")
@@ -153,7 +182,7 @@ GIT_DIR_PATH="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>
 GIT_COMMON_PATH="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 if [ "$GIT_DIR_PATH" != "$GIT_COMMON_PATH" ]; then
   echo "This is a linked Worktree, so nothing was installed."
-  echo "After merging, update the main checkout and run: ${GIT_COMMON_PATH%/.git}/scripts/install.sh"
+  printf 'After merging, update the main checkout and run: %q\n' "${GIT_COMMON_PATH%/.git}/scripts/install.sh"
   exit 0
 fi
 

@@ -116,8 +116,11 @@ test_missing_frontmatter_aborts() {
   sed -i '/^description:/d' "$UPSTREAM/skills/no-description/SKILL.md"
   add_skill skills/no-name
   sed -i 's/^name:.*/name:/' "$UPSTREAM/skills/no-name/SKILL.md"
-  publish ./skills/aaa-valid ./skills/no-description ./skills/no-name
-  assert_sync_aborts "no-description: SKILL.md has no 'description'" "no-name: SKILL.md has no 'name'"
+  add_skill skills/empty-quotes
+  sed -i "s/^name:.*/name: ''/; s/^description:.*/description: \"\" /" "$UPSTREAM/skills/empty-quotes/SKILL.md"
+  publish ./skills/aaa-valid ./skills/no-description ./skills/no-name ./skills/empty-quotes
+  assert_sync_aborts "no-description: SKILL.md has no 'description'" "no-name: SKILL.md has no 'name'" \
+    "empty-quotes: SKILL.md has no 'name'" "empty-quotes: SKILL.md has no 'description'"
 }
 
 test_path_outside_checkout_aborts() {
@@ -161,37 +164,73 @@ test_empty_or_malformed_list_aborts() {
   done
 }
 
-# Python runs sitecustomize.py from PYTHONPATH first, so the last rename can be made to fail.
+# Runs the sync with extra code at the end of a given rename. Python loads
+# sitecustomize.py from PYTHONPATH before the sync's own code.
+sync_with_code_after_rename() { # sync_with_code_after_rename <end of target path> <python statement>
+  mkdir -p "$SANDBOX/py"
+  cat > "$SANDBOX/py/sitecustomize.py" << PY
+import os, signal
+
+real_rename = os.rename
+
+def rename(src, dst):
+    real_rename(src, dst)
+    if str(dst).endswith("$1"):
+        $2
+
+os.rename = rename
+PY
+  PYTHONPATH="$SANDBOX/py" sync_from_upstream
+}
+
 test_failure_during_the_swap_is_rolled_back() {
   setup_sync
   publish ./skills/aaa-valid
-  mkdir "$SANDBOX/py"
-  cat > "$SANDBOX/py/sitecustomize.py" << 'PY'
-import sys
-
-def fail_to_write_manifest(event, args):
-    if event == "os.rename" and str(args[1]).endswith("-lock.json"):
-        raise OSError("disk trouble")
-
-sys.addaudithook(fail_to_write_manifest)
-PY
   local before
   before="$(snapshot "$REPO")"
-  PYTHONPATH="$SANDBOX/py" sync_from_upstream
+  sync_with_code_after_rename skills/aaa-valid 'raise OSError("disk trouble")'
   assert_status 1
+  assert_contains "$RUN_OUTPUT" "nothing was changed"
   assert_contains "$RUN_OUTPUT" "disk trouble"
+  assert_not_contains "$RUN_OUTPUT" "Traceback"
   assert_eq "$before" "$(snapshot "$REPO")" "repo before and after"
 }
 
-test_linked_worktree_syncs_without_installing() {
+test_signal_during_the_swap_is_rolled_back() {
   setup_sync
   publish ./skills/aaa-valid
-  local main="$REPO"
-  git -C "$main" worktree add --quiet -b sync "$SANDBOX/wt"
+  local before signal target
+  before="$(snapshot "$REPO")"
+  for signal in SIGTERM SIGHUP SIGINT; do
+    for target in old/ask-matt skills/aaa-valid manifests/mattpocock-skills-lock.json; do
+      sync_with_code_after_rename "$target" "os.kill(os.getpid(), signal.$signal)"
+      assert_status 1
+      assert_contains "$RUN_OUTPUT" "Sync interrupted, nothing was changed."
+      assert_eq "$before" "$(snapshot "$REPO")" "repo before and after $signal at $target"
+    done
+  done
+
+  sync_from_upstream
+  assert_status 0
+}
+
+test_leftover_staging_folder_is_ignored_by_git() {
+  setup_sync
+  publish ./skills/aaa-valid
+  sync_with_code_after_rename skills/aaa-valid "os.kill(os.getpid(), signal.SIGKILL)"
+  [ -n "$(find "$REPO" -maxdepth 1 -name '.sync-staging-*')" ] || fail "expected a leftover staging folder"
+  assert_not_contains "$(git -C "$REPO" status --porcelain)" ".sync-staging-"
+}
+
+test_linked_worktree_syncs_without_installing() {
+  REPO="$HOME/my projects/agent-home"
+  setup_sync
+  publish ./skills/aaa-valid
+  git -C "$REPO" worktree add --quiet -b sync "$SANDBOX/wt"
   REPO="$SANDBOX/wt"
   sync_from_upstream
   assert_status 0
   [ -f "$REPO/skills/aaa-valid/SKILL.md" ] || fail "the skill was not synced"
-  assert_contains "$RUN_OUTPUT" "$main/scripts/install.sh"
+  assert_contains "$RUN_OUTPUT" "run: $HOME/my\\ projects/agent-home/scripts/install.sh"
   assert_eq "" "$(ls -A "$HOME/.claude" "$HOME/.agents" "$HOME/.gemini" 2>/dev/null || true)" "installed files"
 }
