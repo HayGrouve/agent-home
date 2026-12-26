@@ -138,7 +138,8 @@ for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
 
 try:
     # Copy everything next to skills/ first, so that the swap is only renames.
-    with tempfile.TemporaryDirectory(prefix=".sync-staging-", dir=repo_root, ignore_cleanup_errors=True) as tmp:
+    tmp = tempfile.mkdtemp(prefix=".sync-staging-", dir=repo_root)
+    try:
         new_dir, old_dir = pathlib.Path(tmp, "new"), pathlib.Path(tmp, "old")
         new_dir.mkdir()
         old_dir.mkdir()
@@ -162,14 +163,14 @@ try:
                         removed.append(name)
                 if name in sources:
                     move(new_dir / name, skills_dst / name)
-            if lock_path.exists():
-                move(lock_path, pathlib.Path(tmp, "old-lock.json"))
-            move(new_lock, lock_path)
-            ignore_signals()  # the swap is complete, so finish
+            ignore_signals()  # one step left, so finish it
+            os.replace(new_lock, lock_path)
         except BaseException:
             ignore_signals()
             roll_back()
             raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 except OSError as e:
     abort([str(e)])
 

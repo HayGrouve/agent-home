@@ -164,21 +164,21 @@ test_empty_or_malformed_list_aborts() {
   done
 }
 
-# Runs the sync with extra code at the end of a given rename. Python loads
+# Runs the sync with extra code right after a given rename or replace. Python loads
 # sitecustomize.py from PYTHONPATH before the sync's own code.
 sync_with_code_after_rename() { # sync_with_code_after_rename <end of target path> <python statement>
   mkdir -p "$SANDBOX/py"
   cat > "$SANDBOX/py/sitecustomize.py" << PY
 import os, signal
 
-real_rename = os.rename
+real_replace = os.replace
 
-def rename(src, dst):
-    real_rename(src, dst)
+def replace(src, dst):
+    real_replace(src, dst)
     if str(dst).endswith("$1"):
         $2
 
-os.rename = rename
+os.rename = os.replace = replace
 PY
   PYTHONPATH="$SANDBOX/py" sync_from_upstream
 }
@@ -196,13 +196,26 @@ test_failure_during_the_swap_is_rolled_back() {
   assert_eq "$before" "$(snapshot "$REPO")" "repo before and after"
 }
 
+test_failure_to_write_the_manifest_is_rolled_back() {
+  setup_sync
+  publish ./skills/aaa-valid
+  local before
+  before="$(snapshot "$REPO")"
+  # The last skill to move takes the staged Manifest away with it.
+  sync_with_code_after_rename old/writing-for-agents 'os.remove(f"{dst.parent.parent}/new-lock.json")'
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "nothing was changed"
+  assert_contains "$RUN_OUTPUT" "new-lock.json"
+  assert_eq "$before" "$(snapshot "$REPO")" "repo before and after"
+}
+
 test_signal_during_the_swap_is_rolled_back() {
   setup_sync
   publish ./skills/aaa-valid
   local before signal target
   before="$(snapshot "$REPO")"
   for signal in SIGTERM SIGHUP SIGINT; do
-    for target in old/ask-matt skills/aaa-valid manifests/mattpocock-skills-lock.json; do
+    for target in old/ask-matt skills/aaa-valid old/writing-for-agents; do
       sync_with_code_after_rename "$target" "os.kill(os.getpid(), signal.$signal)"
       assert_status 1
       assert_contains "$RUN_OUTPUT" "Sync interrupted, nothing was changed."
@@ -212,6 +225,22 @@ test_signal_during_the_swap_is_rolled_back() {
 
   sync_from_upstream
   assert_status 0
+}
+
+test_signal_at_the_manifest_step_lets_the_sync_finish() {
+  local signal
+  for signal in SIGTERM SIGHUP SIGINT; do
+    REPO="$HOME/$signal"
+    setup_sync
+    publish ./skills/aaa-valid
+    sync_with_code_after_rename manifests/mattpocock-skills-lock.json "os.kill(os.getpid(), signal.$signal)"
+    assert_status 0
+    assert_contains "$RUN_OUTPUT" "Synced 1 Matt Pocock skills (v9.9.9)."
+    [ -f "$REPO/skills/aaa-valid/SKILL.md" ] || fail "the skill was not synced"
+    [ ! -e "$REPO/skills/ask-matt" ] || fail "a skill dropped upstream is still there"
+    assert_contains "$(cat "$REPO/manifests/mattpocock-skills-lock.json")" "skills/aaa-valid/SKILL.md"
+    assert_eq "" "$(find "$REPO" -maxdepth 1 -name '.sync-*')" "leftover staging folder"
+  done
 }
 
 test_leftover_staging_folder_is_ignored_by_git() {
