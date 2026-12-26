@@ -2,6 +2,8 @@
 # Syncs published Matt Pocock skills (engineering + productivity) flat into
 # agent-home/skills/, updates manifests/mattpocock-skills-lock.json, and re-runs
 # scripts/install.sh so Claude Code, Antigravity, and ~/.agents/skills stay in sync.
+# Checks everything upstream publishes first and changes nothing if a check fails.
+# From a linked Worktree it syncs the files but does not install.
 #
 # Usage:
 #   ./scripts/sync-mattpocock.sh                # clone latest from github.com/mattpocock/skills
@@ -31,49 +33,128 @@ else
 fi
 
 python3 - "$SRC_DIR" "$REPO_DIR" << 'EOF'
-import hashlib, json, pathlib, shutil, sys
+import hashlib, json, os, pathlib, re, shutil, sys, tempfile
 
 src_root = pathlib.Path(sys.argv[1]).resolve()
 repo_root = pathlib.Path(sys.argv[2]).resolve()
 skills_dst = repo_root / "skills"
 lock_path = repo_root / "manifests/mattpocock-skills-lock.json"
-
 plugin_path = src_root / ".claude-plugin/plugin.json"
-if not plugin_path.exists():
-    sys.exit(f"Missing {plugin_path}")
 
-plugin = json.loads(plugin_path.read_text())
-old_lock = json.loads(lock_path.read_text()) if lock_path.exists() else {"skills": {}}
-old_names = set(old_lock.get("skills", {}).keys())
 
-new_lock_skills = {}
-for rel in sorted(plugin["skills"], key=lambda r: pathlib.Path(r).name):
+def abort(problems):
+    sys.exit("Sync aborted, nothing was changed:\n" + "\n".join(f"  - {p}" for p in problems))
+
+
+def read_json(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        abort([f"cannot read {path}: {e}"])
+    if not isinstance(data, dict):
+        abort([f"{path} is not a JSON object"])
+    return data
+
+
+def check_skill(name, src_dir):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        yield "unsafe skill name"
+    if os.path.lexists(skills_dst / name) and name not in old_names:
+        yield f"skills/{name} already exists and is not a Synced Skill"
+    if not src_dir.is_dir():
+        yield "folder is missing upstream"
+        return
+    for path in src_dir.rglob("*"):
+        if path.is_symlink() and not (path.exists() and src_dir in path.resolve().parents):
+            yield f"symlink {path.relative_to(src_dir)} is broken or points outside the skill"
+    skill_md = src_dir / "SKILL.md"
+    if not skill_md.is_file():
+        yield "SKILL.md is missing upstream"
+        return
+    text = skill_md.read_text(encoding="utf-8", errors="replace")
+    frontmatter = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.DOTALL | re.MULTILINE)
+    for key in ("name", "description"):
+        # The value may start on the next, indented line.
+        if not frontmatter or not re.search(rf"^{key}:(?:[ \t]*\n)?[ \t]+\S", frontmatter[1], re.MULTILINE):
+            yield f"SKILL.md has no '{key}' in its frontmatter"
+
+
+plugin = read_json(plugin_path)
+old_names = set(read_json(lock_path).get("skills", {})) if lock_path.exists() else set()
+
+rels = plugin.get("skills")
+if not isinstance(rels, list) or not all(isinstance(r, str) and r.isprintable() for r in rels):
+    abort([f"'skills' in {plugin_path} is not a list of paths"])
+if not rels:
+    abort([f"'skills' in {plugin_path} is empty"])
+
+problems = []
+sources = {}
+for rel in sorted(rels, key=lambda r: pathlib.Path(r).name):
     src_dir = (src_root / rel).resolve()
     name = src_dir.name
-    dst_dir = skills_dst / name
-    if dst_dir.exists():
-        shutil.rmtree(dst_dir)
-    shutil.copytree(src_dir, dst_dir)
-    skill_md = dst_dir / "SKILL.md"
-    digest = hashlib.sha256(skill_md.read_bytes()).hexdigest()
-    norm_rel = rel.lstrip("./") + "/SKILL.md"
-    new_lock_skills[name] = {
-        "source": "mattpocock/skills",
-        "sourceType": "github",
-        "version": plugin.get("version", "unknown"),
-        "skillPath": norm_rel,
-        "computedHash": digest,
-    }
+    if src_root not in src_dir.parents:
+        problems.append(f"{rel!r}: path is outside the upstream checkout")
+    elif name in sources:
+        problems.append(f"{name}: published more than once")
+    else:
+        sources[name] = src_dir
+        problems += [f"{name}: {p}" for p in check_skill(name, src_dir)]
+if problems:
+    abort(problems)
 
-removed = old_names - set(new_lock_skills.keys())
-for name in sorted(removed):
-    stale_dir = skills_dst / name
-    if stale_dir.exists():
-        shutil.rmtree(stale_dir)
-        print(f"  [removed] skills/{name} (no longer published upstream)")
+new_lock_skills = {}
+undo = []
 
-lock_path.write_text(json.dumps({"version": 1, "skills": new_lock_skills}, indent=2) + "\n")
+
+def move(src, dst):
+    os.rename(src, dst)
+    undo.append((dst, src))
+
+
+# Copy everything next to skills/ first, so that the swap is only renames.
+with tempfile.TemporaryDirectory(prefix=".sync-staging-", dir=repo_root) as tmp:
+    new_dir, old_dir = pathlib.Path(tmp, "new"), pathlib.Path(tmp, "old")
+    new_dir.mkdir()
+    old_dir.mkdir()
+    for name, src_dir in sources.items():
+        shutil.copytree(src_dir, new_dir / name)
+        new_lock_skills[name] = {
+            "source": "mattpocock/skills",
+            "sourceType": "github",
+            "version": plugin.get("version", "unknown"),
+            "skillPath": f"{src_dir.relative_to(src_root).as_posix()}/SKILL.md",
+            "computedHash": hashlib.sha256((new_dir / name / "SKILL.md").read_bytes()).hexdigest(),
+        }
+    new_lock = pathlib.Path(tmp, "lock.json")
+    new_lock.write_text(json.dumps({"version": 1, "skills": new_lock_skills}, indent=2) + "\n")
+
+    removed = []
+    try:
+        for name in sorted(old_names | set(sources)):
+            if os.path.lexists(skills_dst / name):
+                move(skills_dst / name, old_dir / name)
+                if name not in sources:
+                    removed.append(name)
+            if name in sources:
+                move(new_dir / name, skills_dst / name)
+        os.replace(new_lock, lock_path)
+    except BaseException:
+        for dst, src in reversed(undo):
+            os.rename(dst, src)
+        raise
+
+for name in removed:
+    print(f"  [removed] skills/{name} (no longer published upstream)")
 print(f"Synced {len(new_lock_skills)} Matt Pocock skills (v{plugin.get('version', 'unknown')}).")
 EOF
+
+GIT_DIR_PATH="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"
+GIT_COMMON_PATH="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ "$GIT_DIR_PATH" != "$GIT_COMMON_PATH" ]; then
+  echo "This is a linked Worktree, so nothing was installed."
+  echo "After merging, update the main checkout and run: ${GIT_COMMON_PATH%/.git}/scripts/install.sh"
+  exit 0
+fi
 
 "$REPO_DIR/scripts/install.sh"
