@@ -101,22 +101,47 @@ test_valid_frontmatter_styles_pass() {
   done
 }
 
-test_invalid_manifest_json_fails() {
+test_invalid_manifest_fails() {
   install_repo
-  local manifest
+  local manifest content
   for manifest in "$SYNCED_MANIFEST" "$VENDORED_MANIFEST"; do
-    printf '{ "skills": {' > "$REPO/$manifest"
-    assert_one_failure "$manifest" "invalid JSON" "restore it with git"
-    : > "$REPO/$manifest"
-    assert_one_failure "$manifest" "invalid JSON"
+    for content in '{ "skills": {' '' '{}' '{ "skills": [] }' '{ "skills": "none" }'; do
+      printf '%s' "$content" > "$REPO/$manifest"
+      assert_one_failure "$manifest" "invalid JSON, or lists no skills" "restore it with git"
+      assert_not_contains "$RUN_OUTPUT" "[PASS] $manifest"
+    done
     git -C "$REPO" checkout --quiet -- "$manifest"
   done
+
+  printf '{ "skills": {} }' > "$REPO/$SYNCED_MANIFEST"
+  assert_one_failure "$SYNCED_MANIFEST" "lists no skills"
 }
 
 test_edited_synced_skill_fails() {
   install_repo
   printf '\nA local edit.\n' >> "$REPO/skills/tdd/SKILL.md"
-  assert_one_failure "skills/tdd/SKILL.md differs from its hash" "./scripts/sync-mattpocock.sh"
+  assert_one_failure "skills/tdd/SKILL.md differs from its hash" \
+    "git checkout HEAD -- skills/tdd" "updates every Synced Skill to the latest upstream"
+  assert_not_contains "$RUN_OUTPUT" "[PASS] $SYNCED_MANIFEST"
+  assert_not_contains "$RUN_OUTPUT" "[PASS] Checked "
+}
+
+test_synced_skill_without_recorded_hash_fails() {
+  install_repo
+  sed -i '0,/"computedHash"/s//"otherKey"/' "$REPO/$SYNCED_MANIFEST"
+  assert_one_failure "differs from its hash"
+  assert_not_contains "$RUN_OUTPUT" "[PASS] $SYNCED_MANIFEST"
+}
+
+test_listed_skill_without_skill_md_fails() {
+  install_repo
+  rm "$REPO/skills/tdd/SKILL.md" "$REPO/skills/shadcn/SKILL.md" # one Synced, one Vendored
+  run "$REPO/scripts/doctor.sh"
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd/SKILL.md is listed in $SYNCED_MANIFEST but does not exist"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn/SKILL.md is listed in $VENDORED_MANIFEST but does not exist"
+  assert_not_contains "$RUN_OUTPUT" "[PASS] $SYNCED_MANIFEST"
+  assert_not_contains "$RUN_OUTPUT" "[PASS] $VENDORED_MANIFEST"
 }
 
 test_edited_vendored_skill_passes() {
@@ -135,8 +160,9 @@ test_manifest_entry_without_folder_fails() {
   done
   run "$REPO/scripts/doctor.sh"
   assert_status 1
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd is listed in $SYNCED_MANIFEST but does not exist"
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn is listed in $VENDORED_MANIFEST but does not exist"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd/SKILL.md is listed in $SYNCED_MANIFEST but does not exist"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn/SKILL.md is listed in $VENDORED_MANIFEST but does not exist"
+  assert_contains "$RUN_OUTPUT" "git checkout HEAD -- skills/tdd; then run ./scripts/install.sh"
   assert_contains "$RUN_OUTPUT" "Found 2 issue(s)."
 }
 
@@ -146,7 +172,7 @@ test_dangling_link_into_repo_fails_until_install() {
   for dir in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
     ln -s "$REPO/skills/retired" "$dir/retired"
     ln -s "$HOME/elsewhere/gone" "$dir/not-ours"
-    assert_one_failure "$dir/retired points to" "run ./scripts/install.sh"
+    assert_one_failure "$dir/retired points to" "git checkout HEAD -- skills/retired; then run ./scripts/install.sh"
     run "$REPO/scripts/install.sh"
     assert_status 0
     run "$REPO/scripts/doctor.sh"
@@ -159,7 +185,7 @@ test_summary_passes_only_when_every_skill_does() {
   rm "$HOME/.claude/skills/audit"
   run "$REPO/scripts/doctor.sh"
   assert_status 1
-  assert_contains "$RUN_OUTPUT" ".claude/skills/audit is not linked"
+  assert_contains "$RUN_OUTPUT" ".claude/skills/audit is not linked to $REPO/skills/audit (run ./scripts/install.sh)"
   assert_not_contains "$RUN_OUTPUT" "[PASS] Checked "
 }
 
@@ -172,7 +198,7 @@ test_missing_jq_warns_without_failing() {
   done
   run env PATH="$TMPDIR/bin" "$REPO/scripts/doctor.sh"
   assert_status 0
-  assert_contains "$RUN_OUTPUT" "[WARN] jq not found: skipped Manifest JSON syntax, Manifest entries without a folder, and Synced Skill hashes"
+  assert_contains "$RUN_OUTPUT" "[WARN] jq not found: skipped Manifest JSON syntax, Manifest entries without a SKILL.md, and Synced Skill hashes"
   assert_contains "$RUN_OUTPUT" "[WARN] jq not found: skipped the JSON syntax of config/claude/settings.json"
   assert_contains "$RUN_OUTPUT" "Some were skipped"
 }

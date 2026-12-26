@@ -32,8 +32,9 @@ check_link() {
 }
 
 # Sets MISSING_KEYS to the required frontmatter keys that have no value in a
-# SKILL.md. Reads only as much YAML as that needs: top-level keys whose value is
-# on the same line, on indented lines below, or in a block scalar (>- or |).
+# SKILL.md. This is not a YAML parser: it knows unquoted top-level keys with a
+# value on the same line, on indented lines below, or in a block scalar (>- or |).
+# Other forms count as missing, and other YAML errors go unnoticed.
 find_missing_keys() {
   local key_re='^(name|description):([[:space:]]+(.*))?$'
   local indented_re='^[[:space:]]+(.*)$'
@@ -76,7 +77,7 @@ find_missing_keys() {
   [ -n "$closed" ] && [ -n "$has_description" ] || MISSING_KEYS="${MISSING_KEYS:+$MISSING_KEYS and }description"
 }
 
-# Reports links that point at a skill this repo no longer has. install.sh prunes
+# Reports links into this repo's skills/ whose skill is gone. install.sh prunes
 # exactly these.
 check_stale_skill_links() {
   local item target
@@ -84,56 +85,37 @@ check_stale_skill_links() {
     [ -L "$item" ] && [ ! -e "$item" ] || continue
     target="$(readlink "$item")"
     if [[ "$target" == "$REPO_DIR/skills/"* ]]; then
-      fail "$item points to '$target', which no longer exists (run ./scripts/install.sh to remove the link)"
+      fail "$item points to '$target', which does not exist (if the skill should exist, restore it first: git checkout HEAD -- skills/${target##*/}; then run ./scripts/install.sh, which removes links to missing skills)"
     fi
   done
 }
 
-# Checks that a Manifest parses and that each entry has a folder in skills/. For
-# Synced Skills it also compares SKILL.md, the only file the Manifest hashes.
-check_manifest() { # check_manifest <file> <Synced|Vendored>
-  local file="$1"
-  local kind="$2"
-  local errors_before="$ERRORS"
-  local entries name hash actual="" count=0
-  local skill_files=()
+# Checks that a Manifest parses and that every skill it lists has a SKILL.md. For
+# Synced Skills, SKILL.md must also match its hash, the only one the Manifest has.
+check_manifest() { # check_manifest <file> <Synced|Vendored> <note for the PASS line>
+  local file="$1" kind="$2" note="$3"
+  local errors_before="$ERRORS" count=0
+  local entries hash name
 
   # -s also catches an empty file, which jq otherwise accepts.
-  if ! entries="$(jq -rs 'if length == 1 then .[0].skills | to_entries[] | [.key, .value.computedHash // ""] | @tsv
-      else error("expected one JSON document") end' "$REPO_DIR/$file" 2>/dev/null)"; then
-    fail "$file is missing, has invalid JSON, or has no \"skills\" object (fix it or restore it with git)"
+  if ! entries="$(jq -rs --arg kind "$kind" '
+      if length == 1 and (.[0].skills | type == "object" and ($kind == "Vendored" or length > 0))
+      then .[0].skills | to_entries[] | "\(.value.computedHash) \(.key)"
+      else error("no skills") end' "$REPO_DIR/$file" 2>/dev/null)"; then
+    fail "$file is missing, has invalid JSON, or lists no skills (fix it or restore it with git)"
     return
   fi
 
-  while IFS=$'\t' read -r name hash; do
-    [ -n "$name" ] || continue
+  while read -r hash name; do
+    [ -n "$hash" ] || continue # no entries
     count=$((count + 1))
-    if [ ! -d "$REPO_DIR/skills/$name" ]; then
-      if [ "$kind" = Synced ]; then
-        fail "skills/$name is listed in $file but does not exist (restore it with git, or run ./scripts/sync-mattpocock.sh)"
-      else
-        fail "skills/$name is listed in $file but does not exist (restore it with git, or remove the entry)"
-      fi
-    elif [ -f "$REPO_DIR/skills/$name/SKILL.md" ]; then
-      skill_files+=("$name/SKILL.md")
+    if [ ! -f "$REPO_DIR/skills/$name/SKILL.md" ]; then
+      fail "skills/$name/SKILL.md is listed in $file but does not exist (restore it: git checkout HEAD -- skills/$name; then run ./scripts/install.sh)"
+    elif [ "$kind" = Synced ] && ! sha256sum --check --status <<< "$hash  $REPO_DIR/skills/$name/SKILL.md"; then
+      fail "skills/$name/SKILL.md differs from its hash in $file (discard uncommitted edits to this skill: git checkout HEAD -- skills/$name; or run ./scripts/sync-mattpocock.sh, which updates every Synced Skill to the latest upstream)"
     fi
   done <<< "$entries"
-
-  if [ "$kind" = Vendored ]; then
-    [ "$ERRORS" -gt "$errors_before" ] || pass "$file: $count Vendored Skills present (contents not compared)"
-    return
-  fi
-
-  if [ "${#skill_files[@]}" -gt 0 ]; then
-    actual="$(cd "$REPO_DIR/skills" && sha256sum -- "${skill_files[@]}")" || true
-  fi
-  while IFS=$'\t' read -r name hash; do
-    [ -f "$REPO_DIR/skills/$name/SKILL.md" ] || continue
-    if [[ $'\n'"$actual"$'\n' != *$'\n'"$hash  $name/SKILL.md"$'\n'* ]]; then
-      fail "skills/$name/SKILL.md differs from its hash in $file (undo the edit with git, or run ./scripts/sync-mattpocock.sh to replace the skill)"
-    fi
-  done <<< "$entries"
-  [ "$ERRORS" -gt "$errors_before" ] || pass "$file: $count Synced Skills present, each SKILL.md matches its hash (other files have no hash)"
+  [ "$ERRORS" -gt "$errors_before" ] || pass "$file: $count $kind Skills present, $note"
 }
 
 echo "Checking agent-home health ($REPO_DIR)..."
@@ -173,20 +155,20 @@ for skill_dir in "$REPO_DIR/skills"/*; do
   fi
   if [ ! -L "$HOME/.claude/skills/$skill_name" ] || [ "$(readlink "$HOME/.claude/skills/$skill_name")" != "$skill_dir" ]; then
     # shellcheck disable=SC2088 # the tilde is only shown to the user
-    fail "~/.claude/skills/$skill_name is not linked to $skill_dir"
+    fail "~/.claude/skills/$skill_name is not linked to $skill_dir (run ./scripts/install.sh)"
   fi
   if [ ! -L "$HOME/.agents/skills/$skill_name" ] || [ "$(readlink "$HOME/.agents/skills/$skill_name")" != "$skill_dir" ]; then
     # shellcheck disable=SC2088 # the tilde is only shown to the user
-    fail "~/.agents/skills/$skill_name is not linked to $skill_dir"
+    fail "~/.agents/skills/$skill_name is not linked to $skill_dir (run ./scripts/install.sh)"
   fi
 done
 check_stale_skill_links "$HOME/.claude/skills"
 check_stale_skill_links "$HOME/.agents/skills"
 if command -v jq >/dev/null 2>&1; then
-  check_manifest manifests/mattpocock-skills-lock.json Synced
-  check_manifest manifests/agents-skill-lock.json Vendored
+  check_manifest manifests/mattpocock-skills-lock.json Synced "each SKILL.md matches its hash (other files have no hash)"
+  check_manifest manifests/agents-skill-lock.json Vendored "contents not compared"
 else
-  warn "jq not found: skipped Manifest JSON syntax, Manifest entries without a folder, and Synced Skill hashes (install jq to check them)"
+  warn "jq not found: skipped Manifest JSON syntax, Manifest entries without a SKILL.md, and Synced Skill hashes (install jq to check them)"
 fi
 if [ "$ERRORS" -eq "$ERRORS_BEFORE_SKILLS" ]; then
   pass "Checked $SKILL_COUNT shared skills across Claude Code, Antigravity, and ~/.agents"
