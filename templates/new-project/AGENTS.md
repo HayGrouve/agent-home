@@ -1,4 +1,4 @@
-# Project Agent Instructions
+# <Project Name> — Agent Instructions
 
 Global stack, CLI, and git workflow rules come from `~/projects/agent-home/rules/global.md`. Keep this file focused strictly on what is unique to this repo.
 
