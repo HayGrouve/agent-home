@@ -54,12 +54,13 @@ check_project() { # check_project <dir> <tsc>
     [ "$i" -gt 0 ] && args=(--incremental --tsBuildInfoFile /dev/null -p "$config")
     limit=$((total_limit - SECONDS))
     [ "$limit" -gt "$tsc_limit" ] && limit="$tsc_limit"
-    [ "$limit" -gt 0 ] || { gap="tsc timed out"; break; }
+    [ "$limit" -gt 0 ] || { gap="ran out of time"; break; }
     out=$(cd "$dir" && timeout "$limit" "$tsc" --noEmit --pretty false "${args[@]}" 2>&1 < /dev/null)
     code=$?
     if [ "$code" -eq 124 ]; then
-      gap="tsc timed out"
-    elif [ "$i" -gt 0 ] && [[ "$out" == *"error TS6305:"* && "${out//error TS6305:/}" != *"error TS"* ]]; then
+      if [ "$limit" -lt "$tsc_limit" ]; then gap="ran out of time"; else gap="tsc timed out"; fi
+    elif [ "$i" -gt 0 ] && LC_ALL=C awk '
+      /error TS6305:/ { unbuilt = 1; next } /error TS/ { other = 1 } END { exit !unbuilt || other }' <<< "$out"; then
       # TS6305 is not a type error: tsc wants the build output of a reference.
       gap="${gap:-projects it references are not built (tsc -b)}"
     elif [ "$code" -ne 0 ]; then

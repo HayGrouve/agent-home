@@ -276,7 +276,7 @@ test_timeout_after_a_failure_does_not_slow_down_later_turns() {
 }
 
 test_run_stays_inside_the_total_limit() {
-  export TYPECHECK_TSC_LIMIT=2 TYPECHECK_TOTAL_LIMIT=3
+  export TYPECHECK_TSC_LIMIT=3 TYPECHECK_TOTAL_LIMIT=5
   local name
   for name in one two three; do
     make_project "$name"
@@ -285,10 +285,10 @@ test_run_stays_inside_the_total_limit() {
   done
   SECONDS=0
   run check
-  [ "$SECONDS" -le 5 ] || fail "took $SECONDS s"
+  [ "$SECONDS" -le 7 ] || fail "took $SECONDS s"
   assert_status 0
   assert_contains "$RUN_OUTPUT" "$SANDBOX/one was not fully checked: tsc timed out."
-  assert_contains "$RUN_OUTPUT" "$SANDBOX/two was not fully checked: tsc timed out."
+  assert_contains "$RUN_OUTPUT" "$SANDBOX/two was not fully checked: ran out of time."
   assert_contains "$RUN_OUTPUT" "$SANDBOX/three was skipped for lack of time."
 
   # Only the skipped one is checked next time, and only once.
