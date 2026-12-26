@@ -107,7 +107,7 @@ test_invalid_manifest_fails() {
   for manifest in "$SYNCED_MANIFEST" "$VENDORED_MANIFEST"; do
     for content in '{ "skills": {' '' '{}' '{ "skills": [] }' '{ "skills": "none" }'; do
       printf '%s' "$content" > "$REPO/$manifest"
-      assert_one_failure "$manifest" "invalid JSON, or lists no skills" "restore it with git"
+      assert_one_failure "$manifest" "invalid JSON, lists no skills" "restore it with git"
       assert_not_contains "$RUN_OUTPUT" "[PASS] $manifest"
     done
     git -C "$REPO" checkout --quiet -- "$manifest"
@@ -115,13 +115,19 @@ test_invalid_manifest_fails() {
 
   printf '{ "skills": {} }' > "$REPO/$SYNCED_MANIFEST"
   assert_one_failure "$SYNCED_MANIFEST" "lists no skills"
+
+  for content in '{ "skills": { "": { "computedHash": "abc" } } }' '{ "skills": { "tdd": { "computedHash": "" } } }'; do
+    printf '%s' "$content" > "$REPO/$SYNCED_MANIFEST"
+    assert_one_failure "$SYNCED_MANIFEST" "empty skill name or hash"
+    assert_not_contains "$RUN_OUTPUT" "git checkout"
+  done
 }
 
 test_edited_synced_skill_fails() {
   install_repo
   printf '\nA local edit.\n' >> "$REPO/skills/tdd/SKILL.md"
   assert_one_failure "skills/tdd/SKILL.md differs from its hash" \
-    "git checkout HEAD -- skills/tdd" "updates every Synced Skill to the latest upstream"
+    "git checkout HEAD -- skills/tdd/SKILL.md;" "updates every Synced Skill to the latest upstream"
   assert_not_contains "$RUN_OUTPUT" "[PASS] $SYNCED_MANIFEST"
   assert_not_contains "$RUN_OUTPUT" "[PASS] Checked "
 }
@@ -138,8 +144,8 @@ test_listed_skill_without_skill_md_fails() {
   rm "$REPO/skills/tdd/SKILL.md" "$REPO/skills/shadcn/SKILL.md" # one Synced, one Vendored
   run "$REPO/scripts/doctor.sh"
   assert_status 1
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd/SKILL.md is listed in $SYNCED_MANIFEST but does not exist"
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn/SKILL.md is listed in $VENDORED_MANIFEST but does not exist"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd/SKILL.md is listed in $SYNCED_MANIFEST but does not exist (restore it: git checkout HEAD -- skills/tdd/SKILL.md)"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn/SKILL.md is listed in $VENDORED_MANIFEST but does not exist (restore it: git checkout HEAD -- skills/shadcn/SKILL.md)"
   assert_not_contains "$RUN_OUTPUT" "[PASS] $SYNCED_MANIFEST"
   assert_not_contains "$RUN_OUTPUT" "[PASS] $VENDORED_MANIFEST"
 }
@@ -160,9 +166,8 @@ test_manifest_entry_without_folder_fails() {
   done
   run "$REPO/scripts/doctor.sh"
   assert_status 1
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd/SKILL.md is listed in $SYNCED_MANIFEST but does not exist"
-  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn/SKILL.md is listed in $VENDORED_MANIFEST but does not exist"
-  assert_contains "$RUN_OUTPUT" "git checkout HEAD -- skills/tdd; then run ./scripts/install.sh"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/tdd is listed in $SYNCED_MANIFEST but does not exist (restore it: git checkout HEAD -- skills/tdd; then run ./scripts/install.sh)"
+  assert_contains "$RUN_OUTPUT" "[FAIL] skills/shadcn is listed in $VENDORED_MANIFEST but does not exist (restore it: git checkout HEAD -- skills/shadcn; then run ./scripts/install.sh; or remove its entry if you retired it on purpose)"
   assert_contains "$RUN_OUTPUT" "Found 2 issue(s)."
 }
 

@@ -95,24 +95,29 @@ check_stale_skill_links() {
 check_manifest() { # check_manifest <file> <Synced|Vendored> <note for the PASS line>
   local file="$1" kind="$2" note="$3"
   local errors_before="$ERRORS" count=0
-  local entries hash name
+  local entries hash name advice
 
   # -s also catches an empty file, which jq otherwise accepts.
   if ! entries="$(jq -rs --arg kind "$kind" '
       if length == 1 and (.[0].skills | type == "object" and ($kind == "Vendored" or length > 0))
       then .[0].skills | to_entries[] | "\(.value.computedHash) \(.key)"
+        | if test("^\\S+ \\S") then . else error("empty name or hash") end
       else error("no skills") end' "$REPO_DIR/$file" 2>/dev/null)"; then
-    fail "$file is missing, has invalid JSON, or lists no skills (fix it or restore it with git)"
+    fail "$file is missing, has invalid JSON, lists no skills, or has an empty skill name or hash (fix it or restore it with git)"
     return
   fi
 
   while read -r hash name; do
     [ -n "$hash" ] || continue # no entries
     count=$((count + 1))
-    if [ ! -f "$REPO_DIR/skills/$name/SKILL.md" ]; then
-      fail "skills/$name/SKILL.md is listed in $file but does not exist (restore it: git checkout HEAD -- skills/$name; then run ./scripts/install.sh)"
+    if [ ! -d "$REPO_DIR/skills/$name" ]; then
+      advice="restore it: git checkout HEAD -- skills/$name; then run ./scripts/install.sh"
+      [ "$kind" = Synced ] || advice="$advice; or remove its entry if you retired it on purpose"
+      fail "skills/$name is listed in $file but does not exist ($advice)"
+    elif [ ! -f "$REPO_DIR/skills/$name/SKILL.md" ]; then
+      fail "skills/$name/SKILL.md is listed in $file but does not exist (restore it: git checkout HEAD -- skills/$name/SKILL.md)"
     elif [ "$kind" = Synced ] && ! sha256sum --check --status <<< "$hash  $REPO_DIR/skills/$name/SKILL.md"; then
-      fail "skills/$name/SKILL.md differs from its hash in $file (discard uncommitted edits to this skill: git checkout HEAD -- skills/$name; or run ./scripts/sync-mattpocock.sh, which updates every Synced Skill to the latest upstream)"
+      fail "skills/$name/SKILL.md differs from its hash in $file (discard uncommitted edits to this file: git checkout HEAD -- skills/$name/SKILL.md; or run ./scripts/sync-mattpocock.sh, which updates every Synced Skill to the latest upstream)"
     fi
   done <<< "$entries"
   [ "$ERRORS" -gt "$errors_before" ] || pass "$file: $count $kind Skills present, $note"
