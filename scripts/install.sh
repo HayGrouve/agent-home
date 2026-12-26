@@ -150,6 +150,9 @@ prune_stale_skill_links() {
 }
 
 refuse_linked_worktree
+if ! realpath -m -- "$HOME" >/dev/null 2>&1; then
+  die "'realpath -m' (GNU coreutils) is needed to protect $REPO_DIR from changes. Install it, then re-run."
+fi
 # Not replaced like the folders below: harnesses keep logins and history in them.
 for dir in "$HOME" "$HOME/.claude" "$HOME/.gemini" "$HOME/.agent-home-backups"; do
   if in_repo "$dir" || not_a_folder "$dir"; then

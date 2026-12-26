@@ -114,6 +114,24 @@ test_link_whose_parent_is_in_the_repo_is_refused() {
   assert_eq "$before" "$(snapshot "$REPO")" "repo before and after"
 }
 
+test_realpath_without_m_is_refused_before_any_change() {
+  copy_repo
+  link_into_repo .claude/skills skills
+  mkdir "$HOME/bin"
+  # shellcheck disable=SC2016 # expanded by the fake realpath
+  printf '#!/bin/sh\n[ "$1" != -m ] || { echo "illegal option -- m" >&2; exit 1; }\nexec %s "$@"\n' \
+    "$(command -v realpath)" > "$HOME/bin/realpath"
+  chmod +x "$HOME/bin/realpath"
+  chmod -x "$REPO/hooks/typecheck.sh"
+  local before
+  before="$(snapshot "$HOME")"
+
+  run env PATH="$HOME/bin:$PATH" "$REPO/scripts/install.sh"
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "'realpath -m' (GNU coreutils) is needed"
+  assert_eq "$before" "$(snapshot "$HOME")" "HOME before and after"
+}
+
 test_skills_folder_linked_to_dotfiles_is_kept() {
   copy_repo
   mkdir -p "$HOME/.claude" "$HOME/dotfiles/skills/mine"
