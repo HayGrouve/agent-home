@@ -1,0 +1,151 @@
+{
+  "version": 3,
+  "skills": {
+    "vercel-react-best-practices": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-skills.git",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "skillFolderHash": "343db72180d05814949fef7d46be96b5c6ee86b3",
+      "installedAt": "2026-06-11T14:09:04.722Z",
+      "updatedAt": "2026-09-29T20:36:10.710Z"
+    },
+    "vercel-react-native-skills": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-skills.git",
+      "skillPath": "skills/react-native-skills/SKILL.md",
+      "skillFolderHash": "8b4c6a51914e2111ab6f4f00cb81778652aa241d",
+      "installedAt": "2026-06-11T14:09:04.723Z",
+      "updatedAt": "2026-06-11T14:09:04.723Z"
+    },
+    "vercel-react-view-transitions": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-skills.git",
+      "skillPath": "skills/react-view-transitions/SKILL.md",
+      "skillFolderHash": "4d46c637057aae90b9ec5280190c25dc0d90ec28",
+      "installedAt": "2026-06-11T14:09:04.724Z",
+      "updatedAt": "2026-06-11T14:09:04.724Z"
+    },
+    "find-skills": {
+      "source": "vercel-labs/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/skills.git",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "skillFolderHash": "3013fdeb8a11b10b1eb795ec3ae8bfca38f7c26d",
+      "installedAt": "2026-06-11T14:09:18.101Z",
+      "updatedAt": "2026-06-11T14:09:18.101Z"
+    },
+    "clerk-cli": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/core/clerk-cli/SKILL.md",
+      "skillFolderHash": "12d525b69a1d55a67a2fe0de9572a96c2a38cbde",
+      "pluginName": "core",
+      "installedAt": "2026-09-26T13:34:08.800Z",
+      "updatedAt": "2026-09-26T13:34:08.800Z"
+    },
+    "clerk-custom-ui": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/core/clerk-custom-ui/SKILL.md",
+      "skillFolderHash": "ce691b1572ef0ad798a97d4abb08890468afe69a",
+      "pluginName": "core",
+      "installedAt": "2026-09-26T13:34:08.800Z",
+      "updatedAt": "2026-09-26T13:34:08.800Z"
+    },
+    "clerk-setup": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/core/clerk-setup/SKILL.md",
+      "skillFolderHash": "9949dd62e0035e15e9b306bbe686dd0ed3f78282",
+      "pluginName": "core",
+      "installedAt": "2026-09-26T13:34:08.801Z",
+      "updatedAt": "2026-09-26T13:34:08.801Z"
+    },
+    "clerk-billing": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/features/clerk-billing/SKILL.md",
+      "skillFolderHash": "fae9b4fa499239f6110ce4db18872e38ef78d4d2",
+      "pluginName": "features",
+      "installedAt": "2026-09-26T13:34:08.802Z",
+      "updatedAt": "2026-09-26T13:34:08.802Z"
+    },
+    "clerk-orgs": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/features/clerk-orgs/SKILL.md",
+      "skillFolderHash": "25009ad4f8536d8f1fa49a480f1fb94838c3050e",
+      "pluginName": "features",
+      "installedAt": "2026-09-26T13:34:08.803Z",
+      "updatedAt": "2026-09-26T13:34:08.803Z"
+    },
+    "clerk-webhooks": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/features/clerk-webhooks/SKILL.md",
+      "skillFolderHash": "95dc029801a1e2f24118000cb1e74f46b4b285b1",
+      "pluginName": "features",
+      "installedAt": "2026-09-26T13:34:08.805Z",
+      "updatedAt": "2026-09-26T13:34:08.805Z"
+    },
+    "clerk-nextjs-patterns": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/frameworks/clerk-nextjs-patterns/SKILL.md",
+      "skillFolderHash": "c9ea4d8c283060482ce7d2d44d0df257b3a13ea9",
+      "pluginName": "frameworks",
+      "installedAt": "2026-09-26T13:34:08.805Z",
+      "updatedAt": "2026-09-26T13:34:08.805Z"
+    },
+    "clerk-tanstack-patterns": {
+      "source": "clerk/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/clerk/skills.git",
+      "skillPath": "skills/frameworks/clerk-tanstack-patterns/SKILL.md",
+      "skillFolderHash": "69d29c3db975067d2b4eb3f4ae10ab28933e1c93",
+      "pluginName": "frameworks",
+      "installedAt": "2026-09-26T13:34:08.807Z",
+      "updatedAt": "2026-09-26T13:34:08.807Z"
+    },
+    "web-design-guidelines": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/vercel-labs/agent-skills.git",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "skillFolderHash": "3116f3e62dbd02b44a598b1aa690d2a8938e8f89",
+      "installedAt": "2026-09-29T20:36:10.712Z",
+      "updatedAt": "2026-09-29T20:36:10.712Z"
+    },
+    "shadcn": {
+      "source": "shadcn/ui",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/shadcn/ui.git",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "skillFolderHash": "b5791523e07794a4deb201e78eab3f3adbd022c0",
+      "installedAt": "2026-09-29T20:36:14.948Z",
+      "updatedAt": "2026-09-29T20:36:14.948Z"
+    },
+    "design-taste-frontend": {
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/Leonxlnx/taste-skill.git",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "skillFolderHash": "a6d128e53b4ec0238baee751dde33bf707adb5ec",
+      "installedAt": "2026-09-29T20:53:03.175Z",
+      "updatedAt": "2026-09-29T20:53:03.175Z"
+    }
+  },
+  "dismissed": {
+    "findSkillsPrompt": true
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git *)",
+      "Bash(gh *)",
+      "Bash(pnpm *)",
+      "Bash(npm run *)",
+      "Bash(npm view *)",
+      "Bash(bun *)",
+      "Bash(bunx *)",
+      "Bash(vercel *)",
+      "Bash(clerk *)",
+      "Bash(npx convex *)",
+      "Bash(npx shadcn@latest *)",
+      "Bash(npx shadcn *)",
+      "Bash(npx @tanstack/cli *)",
+      "Bash(npx tsc *)",
+      "Bash(agent-browser *)",
+      "Bash(jq *)"
+    ],
+    "deny": [
+      "mcp__plugin_vercel_vercel__*agent*",
+      "mcp__plugin_vercel_vercel__*alias*",
+      "mcp__plugin_vercel_vercel__*bulk*",
+      "mcp__plugin_vercel_vercel__*cert*",
+      "mcp__plugin_vercel_vercel__*check*",
+      "mcp__plugin_vercel_vercel__*config*",
+      "mcp__plugin_vercel_vercel__*connector*",
+      "mcp__plugin_vercel_vercel__*domain*",
+      "mcp__plugin_vercel_vercel__*drain*",
+      "mcp__plugin_vercel_vercel__*endpoint*",
+      "mcp__plugin_vercel_vercel__*env*",
+      "mcp__plugin_vercel_vercel__*flag*",
+      "mcp__plugin_vercel_vercel__*group*",
+      "mcp__plugin_vercel_vercel__*invocation*",
+      "mcp__plugin_vercel_vercel__*job*",
+      "mcp__plugin_vercel_vercel__*kms*",
+      "mcp__plugin_vercel_vercel__*release*",
+      "mcp__plugin_vercel_vercel__*request*",
+      "mcp__plugin_vercel_vercel__*route*",
+      "mcp__plugin_vercel_vercel__*sandbox*",
+      "mcp__plugin_vercel_vercel__*session*",
+      "mcp__plugin_vercel_vercel__*task*",
+      "mcp__plugin_vercel_vercel__*tld*",
+      "mcp__plugin_vercel_vercel__*token*",
+      "mcp__plugin_vercel_vercel__*toolbar*",
+      "mcp__plugin_vercel_vercel__aggregate_events",
+      "mcp__plugin_vercel_vercel__aggregate_pageviews",
+      "mcp__plugin_vercel_vercel__artifact_query",
+      "mcp__plugin_vercel_vercel__buy_*",
+      "mcp__plugin_vercel_vercel__cancel_deployment",
+      "mcp__plugin_vercel_vercel__count_events",
+      "mcp__plugin_vercel_vercel__count_pageviews",
+      "mcp__plugin_vercel_vercel__create_api_keys",
+      "mcp__plugin_vercel_vercel__create_deployment",
+      "mcp__plugin_vercel_vercel__create_git_project",
+      "mcp__plugin_vercel_vercel__create_project",
+      "mcp__plugin_vercel_vercel__create_sdk_key",
+      "mcp__plugin_vercel_vercel__create_storage_stores_blob",
+      "mcp__plugin_vercel_vercel__get_active_attack_status",
+      "mcp__plugin_vercel_vercel__get_bypass_ip",
+      "mcp__plugin_vercel_vercel__get_contact_info_schema",
+      "mcp__plugin_vercel_vercel__get_order",
+      "mcp__plugin_vercel_vercel__get_purchase_quote",
+      "mcp__plugin_vercel_vercel__get_storage_stores_by_id",
+      "mcp__plugin_vercel_vercel__get_webhook",
+      "mcp__plugin_vercel_vercel__import-claude-design-from-url",
+      "mcp__plugin_vercel_vercel__invalidate_by_src_images",
+      "mcp__plugin_vercel_vercel__invalidate_by_tags",
+      "mcp__plugin_vercel_vercel__join_team",
+      "mcp__plugin_vercel_vercel__list_billing_charges",
+      "mcp__plugin_vercel_vercel__list_contract_commitments",
+      "mcp__plugin_vercel_vercel__list_event_types",
+      "mcp__plugin_vercel_vercel__list_integration_billing_plans",
+      "mcp__plugin_vercel_vercel__list_team_members",
+      "mcp__plugin_vercel_vercel__list_user_events",
+      "mcp__plugin_vercel_vercel__patch_url_protection_bypass",
+      "mcp__plugin_vercel_vercel__pause_project",
+      "mcp__plugin_vercel_vercel__read_network",
+      "mcp__plugin_vercel_vercel__record_events",
+      "mcp__plugin_vercel_vercel__stage_redirects",
+      "mcp__plugin_vercel_vercel__unpause_project",
+      "mcp__plugin_vercel_vercel__update_*",
+      "mcp__plugin_vercel_vercel__upload_artifact",
+      "mcp__plugin_vercel_vercel__upload_file"
+    ],
+    "ask": [
+      "Bash(vercel --prod*)",
+      "Bash(vercel deploy*--prod*)",
+      "Bash(vercel promote *)",
+      "Bash(vercel rollback *)",
+      "Bash(vercel remove *)",
+      "Bash(vercel rm *)",
+      "Bash(vercel env rm *)",
+      "Bash(vercel domains rm *)",
+      "Bash(clerk deploy*)",
+      "Bash(npx convex deploy)",
+      "Bash(npx convex deploy *)",
+      "Bash(pnpm dlx convex deploy *)",
+      "Bash(pnpm exec convex deploy *)",
+      "Bash(npx convex import*--replace*)",
+      "Bash(npx convex import*--prod*)",
+      "Bash(npx convex run*--prod*)",
+      "Bash(npx convex env set*--prod*)",
+      "Bash(npx convex env remove *)",
+      "Bash(git reset*--hard*)",
+      "Bash(git push*--force)",
+      "Bash(git push*--force *)",
+      "Bash(git push* -f*)",
+      "Bash(git push* +*)",
+      "Bash(git push*--delete*)",
+      "Bash(git push* :*)",
+      "Bash(git clean*-f*)",
+      "Bash(git branch*-D*)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(gh pr merge*--admin*)",
+      "Bash(gh * delete *)",
+      "Bash(gh api*DELETE*)"
+    ]
+  },
+  "skillOverrides": {
+    "code-review": "user-invocable-only",
+    "pptx": "off",
+    "xlsx": "off",
+    "docx": "off",
+    "google-workspace": "off",
+    "morning": "off",
+    "import-memory": "off"
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/typecheck.sh mark",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/typecheck.sh check",
+            "timeout": 300,
+            "statusMessage": "Typechecking…"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "vercel@claude-plugins-official": false,
+    "security-guidance@claude-plugins-official": true,
+    "context7@claude-plugins-official": true,
+    "frontend-design@claude-plugins-official": true,
+    "mattpocock-skills@claude-plugins-official": false
+  },
+  "extraKnownMarketplaces": {
+    "claude-plugins-official": {
+      "source": {
+        "source": "github",
+        "repo": "anthropics/claude-plugins-official"
+      }
+    }
+  },
+  "theme": "dark"
+}

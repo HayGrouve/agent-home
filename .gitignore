@@ -1,0 +1,22 @@
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Backups and local runtime state
+*.bak
+*.bak-*
+.env
+.env.*
+secrets/
+*.key
+*.pem
+.credentials.json
+
+# Runtime caches
+.trash/
+synced/
+node_modules/
+__pycache__/
