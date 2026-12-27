@@ -34,8 +34,7 @@ if [ "$mode" = "check" ]; then
   while IFS= read -r dir; do
     [ -d "$dir" ] || continue
     bin=$(find_up "$dir" node_modules/.bin/tsc) || continue
-    out=$(cd "$dir" && timeout 150 "$bin/node_modules/.bin/tsc" --noEmit --pretty false -p . 2>&1)
-    if [ $? -ne 0 ]; then
+    if ! out=$(cd "$dir" && timeout 150 "$bin/node_modules/.bin/tsc" --noEmit --pretty false -p . 2>&1); then
       failed=1
       report+="TypeScript errors in $dir:"$'\n'"$(printf '%s\n' "$out" | head -40)"$'\n'
     fi

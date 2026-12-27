@@ -59,9 +59,11 @@ for skill_dir in "$REPO_DIR/skills"/*; do
     fail "skills/$skill_name is missing SKILL.md"
   fi
   if [ ! -L "$HOME/.claude/skills/$skill_name" ] || [ "$(readlink "$HOME/.claude/skills/$skill_name")" != "$skill_dir" ]; then
+    # shellcheck disable=SC2088 # the tilde is only shown to the user
     fail "~/.claude/skills/$skill_name is not linked to $skill_dir"
   fi
   if [ ! -L "$HOME/.agents/skills/$skill_name" ] || [ "$(readlink "$HOME/.agents/skills/$skill_name")" != "$skill_dir" ]; then
+    # shellcheck disable=SC2088 # the tilde is only shown to the user
     fail "~/.agents/skills/$skill_name is not linked to $skill_dir"
   fi
 done
