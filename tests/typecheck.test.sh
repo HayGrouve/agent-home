@@ -191,19 +191,23 @@ test_referenced_projects_get_no_build_info_files() {
   assert_eq "$before" "$(snapshot "$SANDBOX/app")" "project before and after"
 }
 
-test_config_with_its_own_files_is_checked_alone() {
-  make_project files '{"files":["a.ts"],"references":[{"path":"lib"}]}'
-  make_project include '{"files":[],"include":["src"],"references":[{"path":"lib"}]}'
-  make_project default '{"references":[{"path":"lib"}]}'
+test_config_with_its_own_files_is_checked_with_its_references() {
   local name
-  for name in files include default; do
+  make_project files '{"files":["a.ts"],"references":[{"path":"lib"}]}'
+  make_project include '{"include":["src"],"references":[{"path":"lib"}]}'
+  make_project inherited '{"extends":"./base.json","references":[{"path":"lib"}]}'
+  for name in files include inherited; do
     mkdir "$SANDBOX/$name/lib"
     echo '{}' > "$SANDBOX/$name/lib/tsconfig.json"
+    break_config "$name/lib/tsconfig.json" "$name"
     mark "$name"
   done
   run check
-  assert_silent_pass
-  assert_eq $'files .\ninclude .\ndefault .' "$(calls)" "tsc calls"
+  assert_status 2
+  for name in files include inherited; do
+    assert_contains "$RUN_OUTPUT" "broken $name"
+    assert_contains "$(calls)" "$name ."
+  done
 }
 
 test_unbuilt_reference_does_not_block() {
@@ -301,13 +305,61 @@ test_run_stays_inside_the_total_limit() {
   assert_eq "three ." "$(calls)" "tsc calls"
 }
 
-test_clean_project_and_project_without_tsc_are_silent() {
+test_clean_project_is_silent() {
   make_project clean
-  mkdir "$SANDBOX/bare"
-  echo '{}' > "$SANDBOX/bare/tsconfig.json"
   mark clean
-  mark bare
   run check
   assert_silent_pass
   assert_eq "clean ." "$(calls)" "tsc calls"
+}
+
+test_project_without_tsc_is_named_once() {
+  make_project bad
+  break_config bad/tsconfig.json
+  mkdir "$SANDBOX/bare"
+  echo '{}' > "$SANDBOX/bare/tsconfig.json"
+  local message="$SANDBOX/bare was not checked: it has no node_modules/.bin/tsc. Are its dependencies installed?"
+
+  # While another project blocks, the user sees nothing, so it is said again.
+  mark bare
+  mark bad
+  run check
+  assert_status 2
+  fix_config bad/tsconfig.json
+  run check
+  assert_status 0
+  assert_eq "{\"systemMessage\":\"Typecheck: $message\"}" "$RUN_OUTPUT" "message"
+
+  mark bare
+  run check
+  assert_silent_pass
+}
+
+test_attempts_that_cannot_be_counted_do_not_block() {
+  make_project app
+  break_config app/tsconfig.json
+  local counter="$TMPDIR/claude-typecheck-s.tries"
+  mkdir "$counter" # cannot be written
+  mark app
+  run check
+  assert_status 0
+  assert_eq "{\"systemMessage\":\"Typecheck: Type errors were found, but not sent back to Claude because $counter cannot be written:\\n$SANDBOX/app\"}" "$RUN_OUTPUT" "message"
+
+  rmdir "$counter"
+  echo 1 > "$counter"
+  chmod 200 "$counter" # can be written, but not read back
+  mark app
+  run check
+  assert_status 0
+  assert_contains "$RUN_OUTPUT" "cannot be written"
+}
+
+test_damaged_counter_starts_again() {
+  make_project app
+  break_config app/tsconfig.json
+  echo '1 2 x[' > "$TMPDIR/claude-typecheck-s.tries"
+  mark app
+  run check
+  assert_status 2
+  assert_contains "$RUN_OUTPUT" "attempt 1/3"
 }

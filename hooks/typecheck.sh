@@ -22,26 +22,23 @@ find_up() { # find_up <start_dir> <relative_path> -> prints dir containing it
   return 1
 }
 
-# Prints the "references" paths of a tsconfig, which is JSON with comments. For
-# the root config (depth 0), only if it is a solution: it lists no files itself.
-references() { # references <config> <depth>
+# Prints the "references" paths of a tsconfig, which is JSON with comments.
+references() { # references <config>
   tr '\n' '\r' < "$1" |
     LC_ALL=C grep -aoE '"([^"\\]|\\.)*"|//[^'$'\r'']*|/\*([^*]|\*+[^*/])*\*+/|[][{}:,]|[^][{}:,"/[:space:]]+' |
-    LC_ALL=C awk -v root="$((!$2))" '
+    LC_ALL=C awk '
       /^\/[\/*]/ { next }
       $0 == "{" || $0 == "[" { key[++depth] = ""; next }
       $0 == "}" || $0 == "]" { depth--; next }
       $0 == "," { key[depth] = ""; next }
-      $0 == ":" { key[depth] = last; if (depth == 1 && last ~ /^"(files|include)"$/) has_list = 1; next }
+      $0 == ":" { key[depth] = last; next }
       { last = $0 }
-      depth == 2 && key[1] ~ /^"(files|include)"$/ { has_files = 1 }
       depth == 3 && key[1] == "\"references\"" && key[3] == "\"path\"" {
-        gsub(/^"|"$/, ""); gsub(/\\+/, "/"); refs = refs $0 "\n"
-      }
-      END { if (!root || (has_list && !has_files)) printf "%s", refs }'
+        gsub(/^"|"$/, ""); gsub(/\\+/, "/"); print
+      }'
 }
 
-# Runs tsc on a project and, if it is a solution, on everything it references.
+# Runs tsc on a project and on everything it references, which tsc -p skips.
 # Sets $errors, and $gap to the reason if something could not be checked.
 check_project() { # check_project <dir> <tsc>
   local dir="$1" tsc="$2" i config ref out code limit edges=""
@@ -59,7 +56,7 @@ check_project() { # check_project <dir> <tsc>
     code=$?
     if [ "$code" -eq 124 ]; then
       if [ "$limit" -lt "$tsc_limit" ]; then gap="ran out of time"; else gap="tsc timed out"; fi
-    elif [ "$i" -gt 0 ] && LC_ALL=C awk '
+    elif [ "$code" -ne 0 ] && LC_ALL=C awk '
       /error TS6305:/ { unbuilt = 1; next } /error TS/ { other = 1 } END { exit !unbuilt || other }' <<< "$out"; then
       # TS6305 is not a type error: tsc wants the build output of a reference.
       gap="${gap:-projects it references are not built (tsc -b)}"
@@ -74,7 +71,7 @@ check_project() { # check_project <dir> <tsc>
       ref="$(cd "$(dirname "$ref")" && pwd -P)/$(basename "$ref")"
       [ -n "${index[$ref]:-}" ] || { index[$ref]=${#configs[@]}; configs+=("$ref"); }
       edges+="$i ${index[$ref]}"$'\n'
-    done < <(references "$config" "$i")
+    done < <(references "$config")
   done
   if [[ "$gap" == *"not built"* ]] && ! printf '%s' "$edges" | tsort > /dev/null 2>&1; then
     gap="its project references form a cycle"
@@ -97,9 +94,15 @@ if [ "$mode" = "check" ]; then
   mapfile -t dirs < <(head -n "$lines" "$state.dirs" | awk '!seen[$0]++')
   report=""; notes=""
   skipped=""; failing=""; unfinished="" # lines for the next list
+  no_tsc=""
   for dir in "${dirs[@]}"; do
     [ -d "$dir" ] || continue
-    bin=$(find_up "$dir" node_modules/.bin/tsc) || continue
+    if ! bin=$(find_up "$dir" node_modules/.bin/tsc); then
+      grep -qxF -- "$dir" "$state.no-tsc" 2>/dev/null && continue # said before
+      no_tsc+="$dir"$'\n'
+      notes+="$dir was not checked: it has no node_modules/.bin/tsc. Are its dependencies installed?"$'\n'
+      continue
+    fi
     if [ "$SECONDS" -ge "$total_limit" ]; then
       skipped+="$dir"$'\n'
       notes+="$dir was skipped for lack of time. It goes first next time."$'\n'
@@ -117,23 +120,33 @@ if [ "$mode" = "check" ]; then
 
   tries=0
   if [ -n "$failing" ]; then
-    tries=$(( $(cat "$state.tries" 2>/dev/null || echo 0) + 1 ))
-    if [ "$tries" -gt 3 ]; then tries=0; notes+="Type errors remain after 3 attempts in:"$'\n'"$failing"; fi
+    tries=$(cat "$state.tries" 2>/dev/null)
+    [[ "$tries" =~ ^[0-3]$ ]] || tries=0
+    tries=$((tries + 1))
+    if [ "$tries" -gt 3 ]; then
+      tries=0; notes+="Type errors remain after 3 attempts in:"$'\n'"$failing"
+    else
+      # Without a working counter the turn could never end, so do not block then.
+      { echo "$tries" > "$state.tries"; } 2>/dev/null
+      if [ "$(cat "$state.tries" 2>/dev/null)" != "$tries" ]; then
+        tries=0; notes+="Type errors were found, but not sent back to Claude because $state.tries cannot be written:"$'\n'"$failing"
+      fi
+    fi
   fi
   # While blocking, keep all that did not pass: the user sees no message on exit 2.
   # When the turn ends, keep only projects that never started. The first in the
   # list always starts, so that list shrinks with every turn.
   keep="$skipped"
-  [ "$tries" -gt 0 ] && keep+="$failing$unfinished"
+  [ "$tries" -gt 0 ] && keep+="$failing$unfinished$no_tsc"
   # Keep the marks added while tsc was running, too.
   { printf '%s' "$keep"; tail -n +"$((lines + 1))" "$state.dirs"; } > "$state.new" && mv "$state.new" "$state.dirs"
 
   if [ "$tries" -gt 0 ]; then
-    echo "$tries" > "$state.tries"
     printf '%s\n%sFix these type errors before finishing (attempt %s/3).\n' "$report" "$notes" "$tries" >&2
     exit 2
   fi
-  rm -f "$state.tries"
+  rm -f "$state.tries" 2>/dev/null
+  [ -z "$no_tsc" ] || { printf '%s' "$no_tsc" >> "$state.no-tsc"; } 2>/dev/null
   [ -s "$state.dirs" ] || rm -f "$state.dirs"
   [ -n "$notes" ] || exit 0
   notes="${notes%$'\n'}"; notes="${notes//\\/\\\\}"; notes="${notes//\"/\\\"}"; notes="${notes//$'\n'/\\n}"
