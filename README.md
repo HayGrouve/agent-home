@@ -88,7 +88,7 @@ The Manifest and JSON checks need `jq`. Without it they are skipped with a warni
 Edit `permissions.ask` in `config/claude/settings.json`, and add the command to a table in `tests/permissions.test.sh`, which also explains the shorthands in the rules.
 
 The rules only match the text of a command, so they have limits:
-- **They miss unusual forms**, such as `sh -c '...'`, a full path to the program, or a package script whose name does not start with `deploy`.
+- **They miss unusual forms**, such as `sh -c '...'`, a full path to the program, a package script whose name does not start with `deploy`, or `pnpm deploy:prod` without `run`.
 - **They sometimes ask for nothing**, because the wildcards cannot tell every safe command from a dangerous one. Examples are `vercel ls rollback-demo` and `git -C ../app commit -m "Never push --force to main"`. `test_known_needless_questions` lists the known kinds.
 
 ### Run the tests

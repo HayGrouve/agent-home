@@ -9,6 +9,10 @@ set -euo pipefail
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Half the cores, so that tests with time limits stay reliable.
 MAX_JOBS="${TEST_JOBS:-$((($(nproc) + 1) / 2))}"
+if ! [[ "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "TEST_JOBS must be a whole number of 1 or more, not '$MAX_JOBS'." >&2
+  exit 2
+fi
 PASSED=0
 FAILED=0
 
