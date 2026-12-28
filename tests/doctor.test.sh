@@ -225,3 +225,12 @@ test_linked_worktree_checks_files_but_not_links() {
   printf 'no frontmatter\n' > "$REPO/skills/brand-new/SKILL.md"
   assert_one_failure "skills/brand-new/SKILL.md has no name and description"
 }
+
+test_settings_without_content_fail() {
+  install_repo
+  local content
+  for content in '' $'\n' '{' '[]' '{}' 'null' '"text"' '{"a": 1} {"b": 2}'; do
+    printf '%s' "$content" > "$REPO/config/claude/settings.json"
+    assert_one_failure "config/claude/settings.json is empty, has invalid JSON"
+  done
+}

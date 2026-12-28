@@ -213,10 +213,11 @@ else
 fi
 
 if command -v jq >/dev/null 2>&1; then
-  if jq empty "$REPO_DIR/config/claude/settings.json" >/dev/null 2>&1; then
+  # -s also catches an empty file, which jq otherwise accepts.
+  if jq -es 'length == 1 and (.[0] | type == "object" and length > 0)' "$REPO_DIR/config/claude/settings.json" >/dev/null 2>&1; then
     pass "config/claude/settings.json is valid JSON"
   else
-    fail "config/claude/settings.json has invalid JSON"
+    fail "config/claude/settings.json is empty, has invalid JSON, or is not a JSON object with settings (fix it or restore it with git)"
   fi
 else
   warn "jq not found: skipped the JSON syntax of config/claude/settings.json (install jq to check it)"
