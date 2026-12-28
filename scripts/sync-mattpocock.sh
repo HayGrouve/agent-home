@@ -58,8 +58,12 @@ def read_json(path):
     return data
 
 
+def is_safe_name(name):
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) is not None
+
+
 def check_skill(name, src_dir):
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+    if not is_safe_name(name):
         yield "unsafe skill name"
     if os.path.lexists(skills_dst / name) and name not in old_names:
         yield f"skills/{name} already exists and is not a Synced Skill"
@@ -102,7 +106,14 @@ def upstream_commit(paths):
 
 
 plugin = read_json(plugin_path)
-old_names = set(read_json(lock_path).get("skills", {})) if lock_path.exists() else set()
+old_skills = read_json(lock_path).get("skills", {}) if lock_path.exists() else {}
+if not isinstance(old_skills, dict):
+    abort([f"'skills' in {lock_path} is not a JSON object"])
+old_names = set(old_skills)
+# Dropped skills are deleted by these names, so none may lead out of skills/.
+unsafe = sorted(n for n in old_names if not is_safe_name(n))
+if unsafe:
+    abort([f"{lock_path} lists an unsafe skill name: {n!r}" for n in unsafe])
 
 rels = plugin.get("skills")
 if not isinstance(rels, list) or not all(isinstance(r, str) and r.isprintable() for r in rels):

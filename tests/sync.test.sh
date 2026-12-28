@@ -209,6 +209,21 @@ test_unsafe_name_aborts() {
   assert_sync_aborts "-rf x: unsafe skill name"
 }
 
+test_unsafe_name_in_the_old_manifest_aborts() {
+  setup_sync
+  publish ./skills/aaa-valid
+  mkdir "$HOME/precious"
+  printf 'mine\n' > "$HOME/precious/file"
+  local manifest="$REPO/manifests/mattpocock-skills-lock.json" name
+  for name in ../../../precious "$HOME/precious" .. . '' ../README.md; do
+    jq -n --arg name "$name" '{version: 1, skills: {tdd: {}, ($name): {}}}' > "$manifest"
+    assert_sync_aborts "lists an unsafe skill name: '$name'"
+    assert_eq "mine" "$(cat "$HOME/precious/file")" "a file outside the repo"
+  done
+  printf '{"skills": ["tdd"]}' > "$manifest"
+  assert_sync_aborts "is not a JSON object"
+}
+
 test_empty_or_malformed_list_aborts() {
   setup_sync
   publish ./skills/aaa-valid
