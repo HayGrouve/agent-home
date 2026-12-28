@@ -7,7 +7,7 @@ PROJECT="$HOME/projects/my-app"
 # Prints the path of the only backup folder.
 backup_dir() {
   local dirs=("$HOME/.agent-home-backups"/*)
-  [ "${#dirs[@]}" -eq 1 ] && [ -d "${dirs[0]}" ] || fail "expected one backup folder, got: ${dirs[*]}"
+  if [ "${#dirs[@]}" -ne 1 ] || [ ! -d "${dirs[0]}" ]; then fail "expected one backup folder, got: ${dirs[*]}"; fi
   printf '%s\n' "${dirs[0]}"
 }
 
@@ -98,7 +98,7 @@ test_force_does_not_write_through_a_symlink() {
   assert_status 0
   assert_eq "shared rules" "$(cat "$HOME/shared.md")" "link target"
   [ ! -e "$HOME/missing.md" ] || fail "wrote through a dangling symlink"
-  [ ! -L "$PROJECT/AGENTS.md" ] && [ ! -L "$PROJECT/CLAUDE.md" ] || fail "a symlink was kept"
+  if [ -L "$PROJECT/AGENTS.md" ] || [ -L "$PROJECT/CLAUDE.md" ]; then fail "a symlink was kept"; fi
   local bak
   bak="$(backup_dir)"
   assert_link "$bak/projects/my-app/AGENTS.md" "$HOME/shared.md"

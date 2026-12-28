@@ -93,7 +93,7 @@ find_missing_keys() {
 check_stale_skill_links() {
   local item target
   for item in "$1"/*; do
-    [ -L "$item" ] && [ ! -e "$item" ] || continue
+    if [ ! -L "$item" ] || [ -e "$item" ]; then continue; fi
     target="$(readlink "$item")"
     if [[ "$target" == "$REPO_DIR/skills/"* ]]; then
       fail "$item points to '$target', which does not exist (if the skill should exist, restore it first: git checkout HEAD -- skills/${target##*/}; then run ./scripts/install.sh, which removes links to missing skills)"
