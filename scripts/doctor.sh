@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Verifies that agent-home symlinks, skills, hooks, and configs are healthy.
+# In a linked Worktree it checks the files only, as install.sh does not link to it.
 
 set -euo pipefail
 
@@ -10,6 +11,16 @@ WARNINGS=0
 pass() { printf '  [PASS] %s\n' "$1"; }
 fail() { printf '  [FAIL] %s\n' "$1"; ERRORS=$((ERRORS + 1)); }
 warn() { printf '  [WARN] %s\n' "$1"; WARNINGS=$((WARNINGS + 1)); }
+
+# The links lead to the main checkout, so in a linked Worktree they say nothing
+# about the files here.
+in_linked_worktree() {
+  [ -f "$REPO_DIR/.git" ] || return 1
+  local dirs
+  dirs="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR \
+    git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null)" || return 1
+  [ "${dirs%%$'\n'*}" != "${dirs##*$'\n'}" ]
+}
 
 check_link() {
   local expected_src="$1"
@@ -126,19 +137,26 @@ check_manifest() { # check_manifest <file> <Synced|Vendored> <note for the PASS 
 echo "Checking agent-home health ($REPO_DIR)..."
 echo ""
 echo "==> Core symlinks"
-check_link "$REPO_DIR/rules/global.md"             "$HOME/.claude/CLAUDE.md"
-check_link "$REPO_DIR/config/claude/settings.json" "$HOME/.claude/settings.json"
-check_link "$REPO_DIR/hooks/typecheck.sh"          "$HOME/.claude/hooks/typecheck.sh"
-check_link "$REPO_DIR/docs/agents"                 "$HOME/.claude/docs/agents"
-check_link "$REPO_DIR/rules/global.md"             "$HOME/.gemini/config/GEMINI.md"
-check_link "$REPO_DIR/skills"                      "$HOME/.gemini/config/skills"
+CHECK_LINKS=true
+if in_linked_worktree; then
+  CHECK_LINKS=false
+  warn "this is a linked Worktree: skipped every link (after merging, run doctor.sh in the main checkout)"
+else
+  check_link "$REPO_DIR/rules/global.md"             "$HOME/.claude/CLAUDE.md"
+  check_link "$REPO_DIR/config/claude/settings.json" "$HOME/.claude/settings.json"
+  check_link "$REPO_DIR/hooks/typecheck.sh"          "$HOME/.claude/hooks/typecheck.sh"
+  check_link "$REPO_DIR/docs/agents"                 "$HOME/.claude/docs/agents"
+  check_link "$REPO_DIR/rules/global.md"             "$HOME/.gemini/config/GEMINI.md"
+  check_link "$REPO_DIR/skills"                      "$HOME/.gemini/config/skills"
 
-if [ -d "$HOME/.t3/userdata/providers/antigravity" ]; then
-  for t3_cfg in "$HOME/.t3/userdata/providers/antigravity"/*/config; do
-    [ -d "$t3_cfg" ] || continue
-    check_link "$HOME/.gemini/config/GEMINI.md" "$t3_cfg/GEMINI.md"
-    check_link "$HOME/.gemini/config/skills"    "$t3_cfg/skills"
-  done
+  if [ -d "$HOME/.t3/userdata/providers/antigravity" ]; then
+    for t3_cfg in "$HOME/.t3/userdata/providers/antigravity"/*/config; do
+      [ -d "$t3_cfg" ] || continue
+      [ ! "$t3_cfg" -ef "$HOME/.gemini/config" ] || continue
+      check_link "$HOME/.gemini/config/GEMINI.md" "$t3_cfg/GEMINI.md"
+      check_link "$HOME/.gemini/config/skills"    "$t3_cfg/skills"
+    done
+  fi
 fi
 
 echo ""
@@ -158,6 +176,7 @@ for skill_dir in "$REPO_DIR/skills"/*; do
       fail "skills/$skill_name/SKILL.md has no $MISSING_KEYS in its frontmatter (set it between the two --- lines at the top)"
     fi
   fi
+  [ "$CHECK_LINKS" = true ] || continue
   if [ ! -L "$HOME/.claude/skills/$skill_name" ] || [ "$(readlink "$HOME/.claude/skills/$skill_name")" != "$skill_dir" ]; then
     # shellcheck disable=SC2088 # the tilde is only shown to the user
     fail "~/.claude/skills/$skill_name is not linked to $skill_dir (run ./scripts/install.sh)"
@@ -167,8 +186,10 @@ for skill_dir in "$REPO_DIR/skills"/*; do
     fail "~/.agents/skills/$skill_name is not linked to $skill_dir (run ./scripts/install.sh)"
   fi
 done
-check_stale_skill_links "$HOME/.claude/skills"
-check_stale_skill_links "$HOME/.agents/skills"
+if [ "$CHECK_LINKS" = true ]; then
+  check_stale_skill_links "$HOME/.claude/skills"
+  check_stale_skill_links "$HOME/.agents/skills"
+fi
 if command -v jq >/dev/null 2>&1; then
   check_manifest manifests/mattpocock-skills-lock.json Synced "each SKILL.md matches its hash (other files have no hash)"
   check_manifest manifests/agents-skill-lock.json Vendored "contents not compared"
@@ -176,7 +197,11 @@ else
   warn "jq not found: skipped Manifest JSON syntax, Manifest entries without a SKILL.md, and Synced Skill hashes (install jq to check them)"
 fi
 if [ "$ERRORS" -eq "$ERRORS_BEFORE_SKILLS" ]; then
-  pass "Checked $SKILL_COUNT shared skills across Claude Code, Antigravity, and ~/.agents"
+  if [ "$CHECK_LINKS" = true ]; then
+    pass "Checked $SKILL_COUNT shared skills across Claude Code, Antigravity, and ~/.agents"
+  else
+    pass "Checked $SKILL_COUNT shared skills, without their links"
+  fi
 fi
 
 echo ""

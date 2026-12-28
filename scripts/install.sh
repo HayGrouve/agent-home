@@ -50,7 +50,8 @@ refuse_linked_worktree() {
   [ -f "$REPO_DIR/.git" ] || return 0
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
   local git_dir common_dir main
-  git_dir="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || return 0
+  git_dir="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null)" ||
+    die "$REPO_DIR may be a linked Worktree, but git cannot read it. Check that git is installed and works there, then re-run."
   common_dir="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir)"
   [ "$git_dir" != "$common_dir" ] || return 0
   IFS= read -r main < <(git -C "$REPO_DIR" worktree list --porcelain)
@@ -197,6 +198,7 @@ if [ -d "$HOME/.t3/userdata/providers/antigravity" ]; then
   echo "==> T3 Code Antigravity provider (~/.t3/userdata/providers/antigravity/*/config)"
   for t3_cfg in "$HOME/.t3/userdata/providers/antigravity"/*/config; do
     [ -d "$t3_cfg" ] || continue
+    [ ! "$t3_cfg" -ef "$HOME/.gemini/config" ] || continue # would link to itself
     ensure_dir "$t3_cfg"
     link_item "$HOME/.gemini/config/GEMINI.md" "$t3_cfg/GEMINI.md"
     link_item "$HOME/.gemini/config/skills"    "$t3_cfg/skills"

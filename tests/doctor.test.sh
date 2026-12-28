@@ -207,3 +207,21 @@ test_missing_jq_warns_without_failing() {
   assert_contains "$RUN_OUTPUT" "[WARN] jq not found: skipped the JSON syntax of config/claude/settings.json"
   assert_contains "$RUN_OUTPUT" "Some were skipped"
 }
+
+test_linked_worktree_checks_files_but_not_links() {
+  install_repo
+  local main="$REPO"
+  REPO="$HOME/projects/topic wt"
+  git -C "$main" worktree add --quiet "$REPO" -b topic
+  mkdir "$REPO/skills/brand-new"
+  printf -- '---\nname: brand-new\ndescription: text\n---\n' > "$REPO/skills/brand-new/SKILL.md"
+
+  run "$REPO/scripts/doctor.sh"
+  assert_status 0
+  assert_contains "$RUN_OUTPUT" "[WARN] this is a linked Worktree: skipped every link"
+  assert_contains "$RUN_OUTPUT" "Some were skipped"
+  assert_not_contains "$RUN_OUTPUT" "across Claude Code"
+
+  printf 'no frontmatter\n' > "$REPO/skills/brand-new/SKILL.md"
+  assert_one_failure "skills/brand-new/SKILL.md has no name and description"
+}

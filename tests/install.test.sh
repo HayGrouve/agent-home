@@ -278,3 +278,23 @@ test_paths_with_spaces() {
   assert_status 0
   assert_eq "$before" "$(snapshot "$HOME")" "HOME before and after"
 }
+
+test_unreadable_git_link_is_refused_before_any_change() {
+  copy_repo
+  rm -rf "$REPO/.git"
+  printf 'gitdir: %s/gone/.git/worktrees/topic\n' "$HOME" > "$REPO/.git"
+  run "$REPO/scripts/install.sh"
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "may be a linked Worktree"
+  assert_eq "projects" "$(ls -A "$HOME")" "HOME"
+}
+
+test_t3_config_linked_to_antigravity_does_not_link_to_itself() {
+  copy_repo
+  mkdir -p "$HOME/.gemini/config" "$HOME/.t3/userdata/providers/antigravity/work"
+  ln -s "$HOME/.gemini/config" "$HOME/.t3/userdata/providers/antigravity/work/config"
+
+  assert_install_keeps_repo_and_passes_doctor
+  assert_link "$HOME/.gemini/config/GEMINI.md" "$REPO/rules/global.md"
+  assert_link "$HOME/.gemini/config/skills" "$REPO/skills"
+}
