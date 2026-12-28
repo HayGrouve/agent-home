@@ -60,8 +60,10 @@ This drops a minimal `AGENTS.md` and a 1-line `CLAUDE.md` (`@AGENTS.md`) into th
 This moves every Synced Skill to the latest upstream version. You cannot pick single skills. It:
 - replaces each Synced Skill folder, so local edits to them are lost;
 - adds skills that are new upstream and removes skills that upstream dropped;
-- updates the Manifest `manifests/mattpocock-skills-lock.json`;
+- updates the Manifest `manifests/mattpocock-skills-lock.json`, with the upstream commit it copied;
 - runs `install.sh`.
+
+The commit is the exact version. `declaredVersion` is only what upstream's `plugin.json` says, and that number stays the same between releases.
 
 Custom and Vendored Skills are never touched. If upstream publishes a skill with the same name as one of them, or a skill that is broken, the sync aborts and changes nothing.
 
@@ -80,7 +82,10 @@ It changes nothing and exits non-zero if a check fails. It checks that:
 - the `SKILL.md` of each Synced Skill matches its hash in the Manifest (other files, and Vendored Skills, are not compared);
 - the typecheck hook is executable and `config/claude/settings.json` is valid JSON.
 
-The Manifest and JSON checks need `jq`. Without it they are skipped with a warning.
+The Manifest and JSON checks need `jq`. Without it they are skipped with a warning. In a linked Worktree the link checks are skipped with a warning, because the links lead to the main checkout.
+
+### Change what Claude must ask about
+Edit `permissions.ask` in `config/claude/settings.json`, and add the command to a table in `tests/permissions.test.sh`. The rules match the text of a command, so they catch the usual forms, not every possible one: `sh -c '...'`, a full path to the program, or a package script with another name than `deploy` get past them.
 
 ### Run the tests
 ```bash
