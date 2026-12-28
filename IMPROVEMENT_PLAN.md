@@ -4,12 +4,13 @@ Audit of `agent-home` at `8a744b0`.
 
 ## Status (2026-12-28)
 
-Items A to F are done, and so are findings 16, 17, 18, 20, 23 and 24. Still open: 19 (update process for Vendored Skills), 21 (needs input) and 22 (low value). The findings and evidence below describe the repo as it was on 2026-12-26.
+Items A to F are done, and so are findings 16, 17, 18, 20, 23 and 24, within the limits named below. Still open: 19 (update process for Vendored Skills), 21 (needs input) and 22 (low value). The findings and evidence below describe the repo as it was on 2026-12-26.
 
-- **16.** The ask rules now cover any flag order, `--target production`, the npm, pnpm and Bun runners, and `git -C`. `tests/permissions.test.sh` checks them against a table of commands. It follows the documented matching rules; it does not run Claude Code.
+- **5, 6.** The typecheck hook checks the references of every project, not only of a `"files": []` root. It names a project without `tsc` once per session, and it does not block when it cannot count its attempts.
+- **16.** The ask rules cover the forms of production deploys and force pushes listed in `tests/permissions.test.sh`: other flag orders, `--target production`, `vc`, the npm, pnpm, Bun and Yarn runners, and `git -C`. They match text only, so unusual forms such as `sh -c '...'` still pass, and a few safe commands ask without need; the README names both. The test follows the documented matching rules and does not run Claude Code.
 - **17.** `code-review` is no longer hidden from Claude.
 - **18.** `unslop` starts only when the user asks for it.
-- **23.** All 27 folders are identical, file by file, to mattpocock/skills at commit `49dd158` (2026-10-09, 46 commits after `v1.3.1`). They stayed identical on its `main` up to `5beb35b` (2026-10-19), so the sync ran on one of those two commits. The Manifest records the first, and the sync script now records the commit itself.
+- **23.** All 27 folders are identical, file by file, to mattpocock/skills at commit `49dd158` (2026-10-09, 46 commits after `v1.3.1`). They stayed identical on its `main` up to `5beb35b` (2026-10-19), so a sync from `main` ran on one of those two commits. The Manifest records the first, and the sync script now records the commit itself.
 
 **What this is.** Bash, markdown and JSON that configure Claude Code, Antigravity and T3 Code on one WSL2 machine. The users are the owner and their agents. The main flows are `install.sh`, `doctor.sh`, `init-project.sh`, `sync-mattpocock.sh` and the typecheck hook. There is no web UI, server, database or package build, so Lighthouse, bundle size, responsive checks and SEO do not apply. CLI output and failure messages stand in for UX.
 
@@ -66,7 +67,7 @@ Reproduced in throwaway `HOME` folders unless a line says otherwise. Impact and 
 A goes first because the others add tests to it. B to E touch separate files and run in parallel. F goes last.
 
 ### A. Test runner and CI (11)
-- `tests/run.sh` runs every `tests/*.test.sh`, needs only bash and git, uses throwaway `HOME` folders, and exits non-zero if any test fails.
+- `tests/run.sh` runs every `tests/*.test.sh`, needs only bash, git, jq and python3, uses throwaway `HOME` folders, and exits non-zero if any test fails.
 - It covers today's good behaviour: fresh install then doctor passes, a second install changes nothing, a real file is backed up.
 - GitHub Actions runs ShellCheck and the tests on pull requests and on `main`, with read-only permissions.
 - ShellCheck is clean.
@@ -80,7 +81,7 @@ A goes first because the others add tests to it. B to E touch separate files and
 
 ### C. Safe `sync-mattpocock.sh` (3, 4)
 - A name clash with a Skill that is not a Synced Skill, a missing folder or `SKILL.md`, a path outside the checkout, a duplicate name, or an empty list each abort with a clear message and leave the repo byte-for-byte unchanged.
-- A normal sync, including removal of a skill upstream dropped, gives the same result as before.
+- A normal sync, including removal of a skill upstream dropped, gives the same result as before (finding 23 changed the Manifest format later).
 - In a linked Worktree it syncs the files, skips install, and says what to run later.
 
 ### D. Honest `doctor.sh` (8, 9)
@@ -91,9 +92,9 @@ A goes first because the others add tests to it. B to E touch separate files and
 
 ### E. Reliable typecheck hook (5, 6, 7)
 - A failing project stays on the list until it passes or three attempts are used up. The last give-up is visible to the user.
-- Referenced projects are checked when `tsconfig.json` is a `files: []` root.
+- Referenced projects are checked too, whatever files `tsconfig.json` lists itself.
 - A timeout is reported as a timeout and does not block. All checks together stay inside the 300 s limit.
-- Clean projects still exit 0 silently.
+- Clean projects still exit 0 silently. A project without `tsc` is named once.
 
 ### F. `init-project.sh` and docs (12, 13, 15)
 - `--force` backs up what it replaces. The project name reaches `AGENTS.md`, also with `&` in it. `--help` works. Unknown options fail and create nothing.

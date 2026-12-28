@@ -80,16 +80,20 @@ It changes nothing and exits non-zero if a check fails. It checks that:
 - every Skill has a `SKILL.md` with a `name` and a `description`;
 - both Manifests are valid, and every skill they list exists;
 - the `SKILL.md` of each Synced Skill matches its hash in the Manifest (other files, and Vendored Skills, are not compared);
-- the typecheck hook is executable and `config/claude/settings.json` is valid JSON.
+- the typecheck hook is executable and `config/claude/settings.json` is a JSON object with settings in it.
 
 The Manifest and JSON checks need `jq`. Without it they are skipped with a warning. In a linked Worktree the link checks are skipped with a warning, because the links lead to the main checkout.
 
 ### Change what Claude must ask about
-Edit `permissions.ask` in `config/claude/settings.json`, and add the command to a table in `tests/permissions.test.sh`. The rules match the text of a command, so they catch the usual forms, not every possible one: `sh -c '...'`, a full path to the program, or a package script with another name than `deploy` get past them.
+Edit `permissions.ask` in `config/claude/settings.json`, and add the command to a table in `tests/permissions.test.sh`, which also explains the shorthands in the rules.
+
+The rules only match the text of a command, so they have limits:
+- **They miss unusual forms**, such as `sh -c '...'`, a full path to the program, or a package script whose name does not start with `deploy`.
+- **They sometimes ask for nothing**, because the wildcards cannot tell every safe command from a dangerous one. Examples are `vercel ls rollback-demo` and `git -C ../app commit -m "Never push --force to main"`. `test_known_needless_questions` lists the known kinds.
 
 ### Run the tests
 ```bash
 ./tests/run.sh                         # all tests
 ./tests/run.sh tests/install.test.sh   # one file
 ```
-The tests use throwaway `HOME` folders, so your real configuration is safe. They need `git`, `jq` and `python3`. CI runs them, plus ShellCheck, on every pull request and on `main`.
+The tests use throwaway `HOME` folders, so your real configuration is safe. They run in parallel, on half of the cores; `TEST_JOBS=1` runs them one at a time. They need `git`, `jq` and `python3`. CI runs them, plus ShellCheck, on every pull request and on `main`.
