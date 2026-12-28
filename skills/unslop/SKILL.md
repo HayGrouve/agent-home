@@ -1,12 +1,7 @@
 ---
 name: unslop
-description: >-
-  Run the unslop repo, analyze a domain for repetitive AI defaults, generate a
-  reusable skill file, and verify the output is specific and materially different
-  from the baseline. Apply on every user-facing text, UI, copy, HTML, email,
-  essay, tutorial, code explanation, landing page, or mockup so output is not
-  generic AI slop. Use whenever writing, designing pages, or generating a domain
-  unslop profile.
+description: Generate a profile of repetitive AI defaults to avoid in one domain, by running the unslop repo and checking its output. Downloads and runs third-party code.
+disable-model-invocation: true
 ---
 
 # unslop
