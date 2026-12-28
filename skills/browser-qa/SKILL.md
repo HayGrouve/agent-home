@@ -24,7 +24,7 @@ QA_DIR="/tmp/qa/$(basename "$PWD")-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$QA_DIR"
   - Local: the dev server, usually `http://localhost:3000`. Start it in the background if it's not running.
   - Preview: get it from `gh pr checks` / `gh pr view --json statusCheckRollup`, or from `vercel ls`.
   - Production: the project's domain, from `vercel inspect` or the project settings.
-- **Protected preview** (you hit the Vercel login page, or get a 401/403): load the `vercel:access-protected-vercel-deployment` skill, or run `agent-browser skills get protected-vercel-deployments`.
+- **Protected preview** (you hit the Vercel login page, or get a 401/403): run `agent-browser skills get vercel` (before version 0.44: `protected-vercel-deployments`).
 - **Pages to cover**: those touched by the diff (`git diff --name-only main...HEAD` → map routes), plus `/` and any auth-gated landing page. Write the list down before you start.
 
 ## Safety — read-only by default

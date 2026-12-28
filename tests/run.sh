@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Runs every test_* function in tests/*.test.sh, each in its own bash process
-# with a clean environment and a throwaway HOME. Exits non-zero if any fails.
-# Usage: ./tests/run.sh [tests/<name>.test.sh]
+# with a clean environment and a throwaway HOME. Tests run in parallel.
+# Exits non-zero if any test fails.
+# Usage: ./tests/run.sh [tests/<name>.test.sh]   (TEST_JOBS=1 runs one at a time)
 
 set -euo pipefail
 
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Half the cores, so that tests with time limits stay reliable.
+MAX_JOBS="${TEST_JOBS:-$((($(nproc) + 1) / 2))}"
+if ! [[ "$MAX_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "TEST_JOBS must be a whole number of 1 or more, not '$MAX_JOBS'." >&2
+  exit 2
+fi
 PASSED=0
 FAILED=0
 
@@ -19,7 +26,13 @@ else
 fi
 
 SANDBOX_ROOT="$(mktemp -d)"
-trap 'chmod -R u+rwX "$SANDBOX_ROOT"; rm -rf "$SANDBOX_ROOT"' EXIT
+cleanup() {
+  local pid
+  for pid in $(jobs -rp); do kill -- "-$pid" 2>/dev/null || true; done
+  chmod -R u+rwX "$SANDBOX_ROOT"
+  rm -rf "$SANDBOX_ROOT"
+}
+trap cleanup EXIT
 SANDBOX_ROOT="$(cd "$SANDBOX_ROOT" && pwd -P)"
 
 pass() { printf '  [PASS] %s\n' "$1"; PASSED=$((PASSED + 1)); }
@@ -41,31 +54,43 @@ in_sandbox() { # in_sandbox <sandbox> <test_file> <command...>
   [ ! -e "$sandbox/failed" ]
 }
 
+# Runs a test in the background once fewer than MAX_JOBS are running. Leaves its
+# output in <sandbox>.log and, only if it succeeded, <sandbox>.ok.
+start_test() { # start_test <sandbox> <test_file> <name>
+  while [ "$(jobs -rp | wc -l)" -ge "$MAX_JOBS" ]; do wait -n || true; done
+  { if in_sandbox "$@" >"$1.log" 2>&1; then : >"$1.ok"; fi; } &
+}
+
+# Job control gives each test a process group, so that Ctrl-C can stop all of it.
+set -m
+for file in "${FILES[@]}"; do
+  sandbox="$SANDBOX_ROOT/$(basename "$file" .test.sh)"
+  if in_sandbox "$sandbox" "$file" compgen -A function test_ >"$sandbox.names" 2>"$sandbox.log"; then
+    : >"$sandbox.ok"
+    # Bash keeps only the last function of a name, so a duplicate would never run.
+    sed -nE 's/^(function +)?(test_\w+) *(\(\)|\{).*/defined twice: \2/p' "$file" | sort | uniq -d >"$sandbox.twice"
+    while read -r name; do start_test "$sandbox.$name" "$file" "$name"; done <"$sandbox.names"
+  else
+    echo "no test_* functions found, or the file failed to load" >>"$sandbox.log"
+  fi
+done
+wait
+
+# Shows the results in the order of the files, not in the order they finished.
 for file in "${FILES[@]}"; do
   label="$(basename "$file" .test.sh)"
   sandbox="$SANDBOX_ROOT/$label"
-  log="$SANDBOX_ROOT/$label.log"
   echo "==> $label"
-
-  if ! names="$(in_sandbox "$sandbox" "$file" compgen -A function test_ 2>"$log")"; then
-    echo "no test_* functions found, or the file failed to load" >>"$log"
-    fail "$label" "$log"
+  if [ ! -e "$sandbox.ok" ]; then
+    fail "$label" "$sandbox.log"
     continue
   fi
-
-  # Bash keeps only the last function of a name, so a duplicate would never run.
-  sed -nE 's/^(function +)?(test_\w+) *(\(\)|\{).*/defined twice: \2/p' "$file" | sort | uniq -d >"$log"
-  if [ -s "$log" ]; then
-    fail "$label" "$log"
+  if [ -s "$sandbox.twice" ]; then
+    fail "$label" "$sandbox.twice"
   fi
-
-  for name in $names; do
-    if in_sandbox "$sandbox.$name" "$file" "$name" >"$log" 2>&1; then
-      pass "$name"
-    else
-      fail "$name" "$log"
-    fi
-  done
+  while read -r name; do
+    if [ -e "$sandbox.$name.ok" ]; then pass "$name"; else fail "$name" "$sandbox.$name.log"; fi
+  done <"$sandbox.names"
 done
 
 echo ""

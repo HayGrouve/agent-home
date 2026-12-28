@@ -18,5 +18,6 @@ secrets/
 # Runtime caches
 .trash/
 synced/
+.sync-staging-*/
 node_modules/
 __pycache__/
