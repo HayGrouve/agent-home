@@ -2,6 +2,8 @@
 # Syncs published Matt Pocock skills (engineering + productivity) flat into
 # agent-home/skills/, updates manifests/mattpocock-skills-lock.json, and re-runs
 # scripts/install.sh so Claude Code, Antigravity, and ~/.agents/skills stay in sync.
+# The Manifest records the upstream commit, because the version in upstream's
+# plugin.json stays the same between releases.
 # Checks everything upstream publishes first and changes nothing if a check fails.
 # From a linked Worktree it syncs the files but does not install.
 #
@@ -33,7 +35,7 @@ else
 fi
 
 python3 - "$SRC_DIR" "$REPO_DIR" << 'EOF'
-import hashlib, json, os, pathlib, re, shutil, signal, sys, tempfile
+import hashlib, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile
 
 src_root = pathlib.Path(sys.argv[1]).resolve()
 repo_root = pathlib.Path(sys.argv[2]).resolve()
@@ -80,6 +82,25 @@ def check_skill(name, src_dir):
             yield f"SKILL.md has no '{key}' in its frontmatter"
 
 
+def upstream_commit(paths):
+    """The commit that holds exactly the files we copy, or None if that is not certain."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+    def git(*args):
+        cmd = ["git", "--literal-pathspecs", "-C", str(src_root), *args]
+        return subprocess.run(cmd, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode().strip()
+
+    try:
+        if pathlib.Path(git("rev-parse", "--show-toplevel")).resolve() != src_root:
+            return None  # a plain folder inside another repo
+        if git("status", "--porcelain", "--ignored", "--untracked-files=all", "--", *paths):
+            return None
+        commit, date = git("log", "-1", "--format=%H %cI").split()
+        return {"commit": commit, "committedAt": date}
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+
+
 plugin = read_json(plugin_path)
 old_names = set(read_json(lock_path).get("skills", {})) if lock_path.exists() else set()
 
@@ -104,6 +125,10 @@ for rel in sorted(rels, key=lambda r: pathlib.Path(r).name):
 if problems:
     abort(problems)
 
+upstream = {
+    "declaredVersion": plugin.get("version", "unknown"),
+    **(upstream_commit([str(plugin_path), *map(str, sources.values())]) or {"commit": None, "committedAt": None}),
+}
 new_lock_skills = {}
 removed = []
 undo = []
@@ -148,12 +173,11 @@ try:
             new_lock_skills[name] = {
                 "source": "mattpocock/skills",
                 "sourceType": "github",
-                "version": plugin.get("version", "unknown"),
                 "skillPath": f"{src_dir.relative_to(src_root).as_posix()}/SKILL.md",
                 "computedHash": hashlib.sha256((new_dir / name / "SKILL.md").read_bytes()).hexdigest(),
             }
         new_lock = pathlib.Path(tmp, "new-lock.json")
-        new_lock.write_text(json.dumps({"version": 1, "skills": new_lock_skills}, indent=2) + "\n")
+        new_lock.write_text(json.dumps({"version": 1, "upstream": upstream, "skills": new_lock_skills}, indent=2) + "\n")
 
         try:
             for name in sorted(old_names | set(sources)):
@@ -176,7 +200,10 @@ except OSError as e:
 
 for name in removed:
     print(f"  [removed] skills/{name} (no longer published upstream)")
-print(f"Synced {len(new_lock_skills)} Matt Pocock skills (v{plugin.get('version', 'unknown')}).")
+source = f"commit {upstream['commit'][:12]}" if upstream["commit"] else "an unknown commit"
+print(f"Synced {len(new_lock_skills)} Matt Pocock skills from {source} (upstream calls it v{upstream['declaredVersion']}).")
+if not upstream["commit"]:
+    print("  [warning] The source is not a clean git checkout, so the Manifest records no commit.")
 EOF
 
 GIT_DIR_PATH="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"

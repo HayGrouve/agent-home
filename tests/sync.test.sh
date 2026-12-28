@@ -48,7 +48,7 @@ test_sync_adds_updates_and_removes() {
   assert_status 0
   assert_contains "$RUN_OUTPUT" "[removed] skills/ask-matt (no longer published upstream)"
   assert_not_contains "$RUN_OUTPUT" "[removed] skills/tdd"
-  assert_contains "$RUN_OUTPUT" "Synced 2 Matt Pocock skills (v9.9.9)."
+  assert_contains "$RUN_OUTPUT" "Synced 2 Matt Pocock skills from an unknown commit (upstream calls it v9.9.9)."
   assert_eq "$(snapshot "$UPSTREAM/skills/engineering/tdd")" "$(snapshot "$REPO/skills/tdd")" "tdd"
   assert_eq "$(snapshot "$UPSTREAM/skills/aaa-valid")" "$(snapshot "$REPO/skills/aaa-valid")" "aaa-valid"
   [ ! -e "$REPO/skills/ask-matt" ] || fail "a skill dropped upstream is still there"
@@ -59,18 +59,21 @@ test_sync_adds_updates_and_removes() {
   hash_t="$(sha256sum "$UPSTREAM/skills/engineering/tdd/SKILL.md" | cut -d ' ' -f 1)"
   assert_eq '{
   "version": 1,
+  "upstream": {
+    "declaredVersion": "9.9.9",
+    "commit": null,
+    "committedAt": null
+  },
   "skills": {
     "aaa-valid": {
       "source": "mattpocock/skills",
       "sourceType": "github",
-      "version": "9.9.9",
       "skillPath": "skills/aaa-valid/SKILL.md",
       "computedHash": "'"$hash_a"'"
     },
     "tdd": {
       "source": "mattpocock/skills",
       "sourceType": "github",
-      "version": "9.9.9",
       "skillPath": "skills/engineering/tdd/SKILL.md",
       "computedHash": "'"$hash_t"'"
     }
@@ -78,6 +81,58 @@ test_sync_adds_updates_and_removes() {
 }' "$(cat "$REPO/manifests/mattpocock-skills-lock.json")" "Manifest"
 
   assert_link "$HOME/.claude/skills/aaa-valid" "$REPO/skills/aaa-valid"
+}
+
+recorded_commit() { jq -r '.upstream | "\(.commit) \(.committedAt)"' "$REPO/manifests/mattpocock-skills-lock.json"; }
+
+test_manifest_records_the_upstream_commit() {
+  setup_sync
+  publish ./skills/aaa-valid
+  git init --quiet "$UPSTREAM"
+  git -C "$UPSTREAM" add --all
+  GIT_COMMITTER_DATE="2026-01-02T03:04:05+00:00" git -C "$UPSTREAM" commit --quiet --message first
+  printf 'unrelated\n' > "$UPSTREAM/notes.md" # not something the sync copies
+  local expected
+  expected="$(git -C "$UPSTREAM" log -1 --format='%H %cI')"
+
+  sync_from_upstream
+  assert_status 0
+  assert_eq "$expected" "$(recorded_commit)" "recorded commit"
+  assert_contains "$RUN_OUTPUT" "from commit ${expected:0:12} (upstream calls it v9.9.9)"
+  assert_not_contains "$RUN_OUTPUT" "[warning]"
+}
+
+test_no_commit_is_recorded_for_files_that_are_not_committed() {
+  setup_sync
+  publish ./skills/aaa-valid
+  git init --quiet "$UPSTREAM"
+  git -C "$UPSTREAM" add --all
+  git -C "$UPSTREAM" commit --quiet --message first
+
+  printf 'ignored.md\n' > "$UPSTREAM/.git/info/exclude"
+  printf 'x\n' > "$UPSTREAM/skills/aaa-valid/ignored.md"
+  sync_from_upstream
+  assert_status 0
+  assert_eq "null null" "$(recorded_commit)" "commit with an ignored extra file"
+  assert_contains "$RUN_OUTPUT" "[warning]"
+
+  rm "$UPSTREAM/skills/aaa-valid/ignored.md"
+  printf 'edited\n' >> "$UPSTREAM/skills/aaa-valid/SKILL.md"
+  sync_from_upstream
+  assert_status 0
+  assert_eq "null null" "$(recorded_commit)" "commit with a local edit"
+
+  # A plain copy inside another project's repo must not get that repo's commit.
+  mkdir "$SANDBOX/other"
+  rm -rf "$UPSTREAM/.git"
+  mv "$UPSTREAM" "$SANDBOX/other/upstream"
+  git init --quiet "$SANDBOX/other"
+  git -C "$SANDBOX/other" add --all
+  git -C "$SANDBOX/other" commit --quiet --message other
+  UPSTREAM="$SANDBOX/other/upstream"
+  sync_from_upstream
+  assert_status 0
+  assert_eq "null null" "$(recorded_commit)" "commit of a plain copy"
 }
 
 test_skill_path_keeps_a_leading_dot() {
@@ -235,7 +290,7 @@ test_signal_at_the_manifest_step_lets_the_sync_finish() {
     publish ./skills/aaa-valid
     sync_with_code_after_rename manifests/mattpocock-skills-lock.json "os.kill(os.getpid(), signal.$signal)"
     assert_status 0
-    assert_contains "$RUN_OUTPUT" "Synced 1 Matt Pocock skills (v9.9.9)."
+    assert_contains "$RUN_OUTPUT" "Synced 1 Matt Pocock skills"
     [ -f "$REPO/skills/aaa-valid/SKILL.md" ] || fail "the skill was not synced"
     [ ! -e "$REPO/skills/ask-matt" ] || fail "a skill dropped upstream is still there"
     assert_contains "$(cat "$REPO/manifests/mattpocock-skills-lock.json")" "skills/aaa-valid/SKILL.md"
