@@ -6,6 +6,9 @@
 # ("Wildcard patterns"). It does not run Claude Code itself. Claude Code also
 # splits compound commands and strips wrappers and VAR=x before it matches, so
 # the tables hold single, bare commands.
+#
+# Shorthands in the rules: "v*c*" is vercel or vc, "c*" after a runner is convex
+# or clerk, "np*" is npm or npx, "pnp*" is pnpm or pnpx, "bun*" is bun or bunx.
 
 SETTINGS="$SOURCE_DIR/config/claude/settings.json"
 
@@ -79,6 +82,32 @@ vercel promote my-app-abc123.vercel.app --yes
 vercel --yes promote my-app-abc123.vercel.app
 vercel --scope my-team promote my-app-abc123.vercel.app
 vercel rollback
+vercel --yes rollback
+vercel --cwd apps/web rollback
+vercel --yes promote
+vercel --yes redeploy
+vc --prod
+vc --yes deploy --prod
+vc deploy --target production
+vc promote my-app-abc123.vercel.app
+vc rollback
+vc --yes rollback
+vc redeploy my-app-abc123.vercel.app
+npx vercel rollback
+pnpm dlx vercel rollback
+bunx vercel rollback
+npx vercel promote
+bunx vercel redeploy
+pnpm exec vc --prod
+yarn vercel --prod
+yarn vercel deploy --target=production
+yarn dlx vercel rollback
+npx vercel deploy --target production
+pnpm vercel promote my-app-abc123.vercel.app
+pnpm vercel redeploy my-app-abc123.vercel.app
+bunx vercel --target=production
+yarn vercel promote my-app-abc123.vercel.app
+yarn vercel redeploy my-app-abc123.vercel.app
 vercel rollback my-app-abc123.vercel.app
 vercel --cwd apps/web rollback my-app-abc123.vercel.app
 vercel redeploy my-app-abc123.vercel.app
@@ -113,9 +142,17 @@ pnpx convex deploy
 bunx convex deploy
 bun x convex deploy --yes
 bun convex deploy
+yarn convex deploy
+yarn dlx convex deploy --yes
 pnpm run deploy
+pnpm run deploy:prod
+pnpm --filter web run deploy
 npm run deploy
+npm --prefix web run deploy
 bun run deploy
+bun deploy
+yarn run deploy
+yarn deploy
 clerk deploy
 clerk deploy --domain example.com --yes
 clerk --mode agent deploy --domain example.com
@@ -135,20 +172,40 @@ git push -f origin main
 git push origin main -f
 git push -fu origin topic
 git push -uf origin topic
+git push -vf
+git push -vf origin topic
+git push -qf origin topic
+git push "--force"
+git push '--force' origin topic
+git push origin topic "-f"
 git push origin +main
 git push origin +HEAD:main
 git push origin "+topic:main"
+git push origin '+topic:main'
 git push --mirror
 git push --force-with-lease --force
 git push origin --delete topic
+git push -d origin topic
+git push origin -d topic
 git push origin :topic
+git push origin ":topic"
+git push origin ':topic'
 git -C ../app push --force
 git -C ../app push --force origin main
 git -C ../app push origin main --force
 git -C ../app push -f
 git -C ../app push origin main -f
 git -C ../app push -uf origin topic
+git -C ../app push -vf origin topic
+git -C ../app push -qf origin topic
+git -C ../app push "--force"
 git -C ../app push origin +main
+git -C ../app push '--force'
+git -C ../app push origin "+main"
+git -C ../app push origin '+main'
+git -C ../app push origin ':topic'
+git -C ../app push -d origin topic
+git -C ../app push origin ":topic"
 git -C ../app push --mirror
 git -C ../app push origin --delete topic
 git -C ../app push origin :topic
@@ -192,6 +249,18 @@ pnpm install --prod
 pnpm add -D vercel convex
 pnpm run build
 pnpm test tests/deploy.test.ts
+pnpm vitest run deploy
+npx vitest run deploy
+npx vercel deploy
+npx vercel deploy --yes
+pnpm dlx vercel deploy --target preview
+bunx vercel deploy
+yarn vercel deploy
+yarn install --production
+yarn convex dev --once
+vc
+vc deploy
+vc env ls production
 clerk doctor
 clerk env pull
 clerk --mode agent users list
@@ -203,6 +272,11 @@ git push --force-with-lease
 git push --force-with-lease origin topic
 git push origin topic --force-with-lease
 git push --force-with-lease=topic:abc123 --force-if-includes origin topic
+git push -u origin feat/c++
+git push origin "feat/topic"
+git push --dry-run origin topic
+git push --verbose --force-with-lease
+git -C ../app commit -m "Fix push for c++ files"
 git -C ../app push
 git -C ../app push -u origin topic
 git -C ../app push --force-with-lease origin topic
@@ -213,5 +287,18 @@ git fetch origin
 gh pr merge 12 --merge
 gh pr create --title "Ask before gh pr merge --admin" --fill
 gh pr view 12 --json state
+EOT
+}
+
+# Safe commands that ask anyway: the wildcards cannot tell them from a dangerous
+# one. Move a line to the table above if a rule ever learns the difference.
+test_known_needless_questions() {
+  assert_decision ask << 'EOT'
+pnpm --filter web vitest run deploy
+pnpm vitest run convex deploy
+pnpm --filter client exec vercel deploy
+vercel ls rollback-demo
+clerk apps create deploy-demo
+git -C ../app commit -m "Never push --force to main"
 EOT
 }
