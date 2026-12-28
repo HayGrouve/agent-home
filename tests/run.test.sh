@@ -68,3 +68,32 @@ test_duplicate_name_fails() {
   assert_status 1
   assert_contains "$RUN_OUTPUT" "defined twice: test_a"
 }
+
+test_tests_run_in_parallel_and_print_in_order() {
+  export TEST_JOBS=2
+  # Each test waits for the other, so they pass only if both run at once.
+  # shellcheck disable=SC2016 # expanded by the fixture
+  run_fixture 'meet() { : >"$SANDBOX/../$1"; timeout 10 bash -c "until [ -e \"$SANDBOX/../$2\" ]; do sleep 0.1; done"; }' \
+    'test_a() { meet a b; sleep 0.5; }' \
+    'test_b() { meet b a; assert_eq 1 2; }'
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "  [PASS] test_a
+  [FAIL] test_b"
+  assert_contains "$RUN_OUTPUT" "1 passed, 1 failed."
+}
+
+test_one_job_runs_one_test_at_a_time() {
+  export TEST_JOBS=1
+  # shellcheck disable=SC2016 # expanded by the fixture
+  run_fixture 'alone() { mkdir "$SANDBOX/../lock"; sleep 0.3; rmdir "$SANDBOX/../lock"; }' \
+    'test_a() { alone; }' \
+    'test_b() { alone; }'
+  assert_status 0
+}
+
+test_killed_test_fails() {
+  # shellcheck disable=SC2016 # expanded by the fixture
+  run_fixture 'test_a() { kill -KILL "$$"; }'
+  assert_status 1
+  assert_contains "$RUN_OUTPUT" "[FAIL] test_a"
+}
