@@ -154,7 +154,6 @@
     ]
   },
   "skillOverrides": {
-    "code-review": "user-invocable-only",
     "pptx": "off",
     "xlsx": "off",
     "docx": "off",
