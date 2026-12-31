@@ -2,6 +2,18 @@
 
 Does it feel finished? Most findings here are Medium or Low.
 
+## Overall design
+
+Look at full-page screenshots of the main pages, at 375px and 1440px, before reading any code. Label these findings `Judgement`, name the element, and say what you would change. Write a line for each question even when the answer is good:
+
+- **First impression**: after five seconds, what does the page say it is, and who is it for? Is that right?
+- **Hierarchy**: what does the eye meet first, second and third? Is that the order of importance?
+- **Layout**: do spacing and alignment show what belongs together? Is any screen crowded, empty or stretched?
+- **Type**: do size and weight separate heading, text and detail? Are lines a comfortable length?
+- **Character**: does it look made for this purpose and audience, or like an untouched template?
+
+End with the one change that would improve the design most.
+
 ## Color
 
 Write this summary under the stage heading even when there is nothing to fix:
