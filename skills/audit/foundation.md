@@ -50,12 +50,15 @@ Build the list by searching for definitions, then compare its length with the se
 - Double submits, two open tabs and retries do not duplicate or overwrite work.
 - Deleting a record deals with everything that points to it.
 - People can delete their account and data. A privacy policy covers what is collected.
+- Saved data has a backup that runs by itself and has been restored once. When you cannot see the settings, ask the owner under **Needs checking**.
 
 ## It works
 
 - Typecheck, lint, tests and build pass. CI runs them.
 - The client code of each core journey, read start to finish, does what the screen promises: filters, search, forms and live updates included.
 - Every core journey completes in the browser, signed out and signed in, with no page or console errors.
+- **Everyday input**: list every place that interprets what people type (money, amounts, dates, times, phone numbers, names, search, imports). Run each with ten or more ways this audience really writes it: local separators and units, abbreviations, words around the number, several values at once, a "not". Compare what is stored with what the person meant. A wrong value saved without a warning is a broken journey.
+- **Undo and stop**: every action that promises to stop, cancel, undo or remove something does so afterwards too. Run it, then look at what is stored and at what happens next.
 - Each page with an id or filter in its address behaves when opened directly by someone signed out, by a different user, and with a wrong id.
 - Unknown addresses and crashes show a helpful page. Check in a browser: `curl` can get a different answer.
 - Failures in production reach someone.

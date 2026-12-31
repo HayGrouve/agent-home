@@ -63,7 +63,7 @@ A repository's own ubiquitous domain language, created lazily when domain terms 
 _Avoid_: domain spec, terminology doc
 
 **Checklist**:
-A project's audit record in the Home Repo: its profile, its findings and whether each is open, done or skipped on purpose.
+A project's audit record in the private repo `agent-home-private`: its profile, its findings and whether each is open, done or skipped on purpose.
 _Avoid_: report, backlog, audit log
 
 **Worktree**:

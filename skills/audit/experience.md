@@ -10,7 +10,13 @@ Go through each one's core journey and write down how many steps it takes, what 
 
 ## Missing features
 
-A competitor having something does not make it a gap. It becomes a finding only when both hold:
+Look in two places.
+
+**The life of a thing.** For each kind of thing people keep here (a recipe, a job, a bill), walk its whole life: create, find again among many, change, copy, undo, delete, share, take out (print, export), and come back to it a month later on another device. Write down each step as works, awkward or missing. On a site with nothing to keep, walk the visitor's questions instead: what is it, is it for me, what does it cost, can I trust it, what do I do next.
+
+**The competitors.** A competitor having something does not make it a gap.
+
+Either way it becomes a finding only when both hold:
 
 1. It serves this project's purpose and a core journey.
 2. People hit a wall without it, or most competitors treat it as basic.
