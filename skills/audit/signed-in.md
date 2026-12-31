@@ -18,6 +18,7 @@ cvx dev --local-cloud-port <port> --local-site-port <port+1>
 ```
 
 - Leave it running in the background. It writes the local address to `.env.local`.
+- It may also open a dashboard on a port near 6790.
 - The server outlives the command. Stop it through its port: `kill $(lsof -ti tcp:<port> -sTCP:LISTEN)`.
 - Node actions need Node 22, 24 or 26 on `PATH`.
 - When a push stops on a missing variable, set a placeholder: `cvx env set NAME value`. Use `https://audit.invalid` for an address.

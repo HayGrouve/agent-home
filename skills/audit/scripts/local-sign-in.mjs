@@ -62,6 +62,21 @@ import type { ReactNode } from 'react'
 
 const PEOPLE: Record<string, { sub: string; name: string; email: string }> = ${JSON.stringify(PEOPLE)}
 const TOKENS: Record<string, string> = ${JSON.stringify(tokens)}
+// Made once: like Clerk's, a user object stays the same between renders.
+const USERS = Object.fromEntries(
+  Object.values(PEOPLE).map((person) => [
+    person.sub,
+    {
+      id: person.sub,
+      fullName: person.name,
+      firstName: person.name,
+      username: null,
+      imageUrl: '',
+      primaryEmailAddress: { emailAddress: person.email },
+      emailAddresses: [{ emailAddress: person.email }],
+    },
+  ]),
+)
 
 const current = () =>
   typeof document === 'undefined' ? null : (/(?:^|; )audit-user=([^;]*)/.exec(document.cookie)?.[1] ?? null)
@@ -94,17 +109,8 @@ export function useAuth() {
 }
 
 export function useUser() {
-  const { isLoaded, isSignedIn, sessionClaims: person } = useAuth()
-  const user = person && {
-    id: person.sub,
-    fullName: person.name,
-    firstName: person.name,
-    username: null,
-    imageUrl: '',
-    primaryEmailAddress: { emailAddress: person.email },
-    emailAddresses: [{ emailAddress: person.email }],
-  }
-  return { isLoaded, isSignedIn, user: user ?? null }
+  const { isLoaded, isSignedIn, userId } = useAuth()
+  return { isLoaded, isSignedIn, user: userId ? USERS[userId] : null }
 }
 
 export function useClerk() {
